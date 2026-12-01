@@ -19,7 +19,7 @@ const {
   SCORE_MAX,
   buildEntryMarkdown,
   buildMonthlyMarkdown,
-  deduplicateParagraphs,
+  boundedSourceText,
   displayScores,
   exemptUnscorableAssessment,
   hasNoEmotionalEvidence,
@@ -1047,8 +1047,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const topic = this.topicForFile(file);
       if (topic) topics.push(topic);
     }
-    const combinedMarkdown = deduplicateParagraphs(sourceTexts);
-    const analysisText = textForAnalysis(combinedMarkdown).slice(0, this.settings.maxCharactersPerDay);
+    const analysisText = boundedSourceText(sourceTexts, this.settings.maxCharactersPerDay);
     assertSourcesCurrent();
     return {
       date,

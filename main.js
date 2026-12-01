@@ -506,8 +506,7 @@ function textForAnalysis(text) {
     .trim();
 }
 
-function deduplicateParagraphs(sourceTexts) {
-  const seen = new Set();
+function deduplicateParagraphs(sourceTexts, seen = new Set()) {
   const paragraphs = [];
   for (const source of sourceTexts) {
     for (const raw of stripFrontmatter(source).split(/\r?\n\s*\r?\n/g)) {
@@ -762,14 +761,28 @@ function buildEntryMarkdown(record) {
   }
   lines.push("", "## Sources", "");
   for (const path of record.sourcePaths || []) {
-    lines.push(`- [[${path.replace(/\.md$/i, "")}|${PathBasename(path)}]]`);
+    lines.push(`- [[${path.replace(/\.md$/i, "")}|${path.replace(/\.md$/i, "")}]]`);
   }
   lines.push("", `_${plainNarrative(record.confidenceReason)}_`, "");
   return lines.join("\n");
 }
 
-function PathBasename(path) {
-  return path.split("/").pop().replace(/\.md$/i, "");
+function boundedSourceText(sources, limit) {
+  const seen = new Set();
+  const texts = sources.map(source => textForAnalysis(deduplicateParagraphs([source], seen))).filter(Boolean);
+  const combined = texts.join("\n\n");
+  if (combined.length <= limit) return combined;
+  // Allocate short notes first so unused space goes to longer notes.
+  const separator = limit >= texts.length * 3 ? "\n\n" : "";
+  let remaining = limit - separator.length * (texts.length - 1);
+  const portions = new Array(texts.length);
+  const order = texts.map((_, index) => index).sort((a, b) => texts[a].length - texts[b].length);
+  for (const [position, index] of order.entries()) {
+    const size = Math.min(texts[index].length, Math.ceil(remaining / (order.length - position)));
+    portions[index] = texts[index].slice(0, size);
+    remaining -= size;
+  }
+  return portions.join(separator);
 }
 
 // Monthly notes are portable exports, including lossless recovery data. They
@@ -2061,8 +2074,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const topic = this.topicForFile(file);
       if (topic) topics.push(topic);
     }
-    const combinedMarkdown = deduplicateParagraphs(sourceTexts);
-    const analysisText = textForAnalysis(combinedMarkdown).slice(0, this.settings.maxCharactersPerDay);
+    const analysisText = boundedSourceText(sourceTexts, this.settings.maxCharactersPerDay);
     assertSourcesCurrent();
     return {
       date,

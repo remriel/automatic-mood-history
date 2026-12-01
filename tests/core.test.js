@@ -95,3 +95,6 @@ assert.strictEqual(core.displayScores(display), display, "native 10-point result
 assert(core.buildEntryMarkdown({ ...display, status: "complete" }).includes("**Connection:** 10/10"));
 
 console.log("automatic-mood-history core tests passed");
+
+assert.strictEqual(core.boundedSourceText(["a".repeat(100), "later"], 12), "aaaaa\n\nlater");
+assert(markdown.includes("[[Daily/2030-03-14|Daily/2030-03-14]]"));

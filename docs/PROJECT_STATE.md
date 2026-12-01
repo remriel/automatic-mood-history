@@ -592,3 +592,4 @@ RESUME HERE: Stable 1.9.13 is published from commit 77b34c5ed08129df38d21a8c3912
 Owner: Codex. Explicit monthly exports continue after an edited-file conflict, save conflict hashes, and report completed and preserved months. Other errors still stop the export. Automatic analysis remains opt-in. Source and regression coverage are in src/main.js and tests/compact-history.test.js.
 
 RESUME HERE: Review the monthly export feedback branch and smoke-test its notices in native Obsidian before release.
+RESUME HERE 2.3.1: Markdown source links show folders. Daily character limits share space across notes. Owner: Codex. Existing saved history is preserved.

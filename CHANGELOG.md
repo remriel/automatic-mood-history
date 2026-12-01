@@ -356,3 +356,7 @@ Fix Groq emotion-label rejection, isolate unreadable/invalid date groups, and pe
 - Add a complete dark theme, responsive layout, sticky table navigation, keyboard focus states, and non-color chart line patterns.
 - Delay vault event registration until Obsidian's layout is ready.
 - Bundle the complete runtime into one release `main.js`.
+## 2.3.1
+
+When a day exceeds the character limit, analysis now shares the available space across source notes. Generated Markdown lists the folder in each source link.
+

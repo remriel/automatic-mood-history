@@ -1,6 +1,6 @@
 {
   "name": "automatic-mood-history",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "private": true,
   "description": "Local-first mood history for dated Obsidian notes, with optional cloud analysis.",
   "scripts": {
