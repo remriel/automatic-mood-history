@@ -596,3 +596,4 @@ RESUME HERE 2.3.1: Markdown source links show folders. Daily character limits sh
 RESUME HERE: 2.3.1 is published and verified. No further implementation steps. Verification of a specific historical score requires a reported date.
 
 RESUME HERE 2.3.2. Owner: Codex. Reset clears the record store and pending analysis via the serialized save queue before a forced scoped scan. Automatic recovery skips pre-reset monthly records. Manual restore and Markdown exports remain available.
+RESUME HERE: 2.3.2 is published from 86527ab with verified release assets. Native mobile confirmation remains untested.

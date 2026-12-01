@@ -500,3 +500,4 @@ Progress: 90% [#########-]. Diagnosis, implementation, bundle build, and npm tes
 2.3.1 [##########] 100% published. Functional, desktop and mobile layout, mobile runtime, and local release audit passed. All published asset hashes verified. Hosted automation was still running at publication.
 
 2.3.2 [#########-] 90%. Reset implemented and regression-tested for settings preservation, scoped rebuild and storage failure. Release audit passed. Next: publish and verify assets.
+2.3.2 [##########] 100%. Published stable release. Desktop/mobile layout, mobile runtime, functional and release audit checks passed. All three public asset hashes match tag 2.3.2. No publication steps remain.
