@@ -594,3 +594,5 @@ Owner: Codex. Explicit monthly exports continue after an edited-file conflict, s
 RESUME HERE: Review the monthly export feedback branch and smoke-test its notices in native Obsidian before release.
 RESUME HERE 2.3.1: Markdown source links show folders. Daily character limits share space across notes. Owner: Codex. Existing saved history is preserved.
 RESUME HERE: 2.3.1 is published and verified. No further implementation steps. Verification of a specific historical score requires a reported date.
+
+RESUME HERE 2.3.2. Owner: Codex. Reset clears the record store and pending analysis via the serialized save queue before a forced scoped scan. Automatic recovery skips pre-reset monthly records. Manual restore and Markdown exports remain available.

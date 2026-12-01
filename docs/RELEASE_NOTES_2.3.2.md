@@ -1,0 +1,1 @@
+Clear saved mood entries and queued retries with **Reset and rescan** near the bottom of Settings. The full scan uses your existing folder scope and analysis settings. Source notes and Markdown exports are preserved.

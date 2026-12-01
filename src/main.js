@@ -246,7 +246,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       this.register(() => window.clearInterval(recoveryTimer));
       try {
         if (!Object.keys(this.records).length && !this.storageReadFailed && !this.settingsValidationError) {
-          await this.restoreMonthlyHistory();
+          await this.restoreMonthlyHistory({ automatic: true });
         }
         if (this.unloaded) return;
         await this.ensureSupportFiles();
@@ -409,7 +409,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     this.exemptEntryKeys = [];
   }
 
-  async savePluginData({ commit, commits = commit ? [commit] : [], restored } = {}) {
+  async savePluginData({ commit, commits = commit ? [commit] : [], restored, resetAt } = {}) {
     const task = (this.storageQueue || Promise.resolve()).then(async () => {
       if (this.unloaded) this.cancelAnalysis();
       if (this.storageReadFailed) throw new Error("Plugin storage could not be read; reload after restoring storage access.");
@@ -419,6 +419,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       settings.enabledProvider = settings.enableGroq ? this.providerId : null;
       settings.enableGroq = settings.enableGroq && this.providerId === "groq";
       const snapshot = JSON.parse(JSON.stringify({ settings, records: this.records, runtime: this.runtime }));
+      if (resetAt) {
+        snapshot.records = {};
+        Object.assign(snapshot.runtime, { pendingDates: {}, pendingWrites: {}, historyResetAt: resetAt });
+      }
       if (restored) Object.assign(snapshot.records, JSON.parse(JSON.stringify(restored)));
       for (const commit of commits) {
         snapshot.records[commit.key] = commit.record;
@@ -427,6 +431,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
           !["source", "storage"].includes(snapshot.runtime.pendingDates?.[commit.key]?.kind))) delete snapshot.runtime.pendingDates?.[commit.key];
       }
       await this.saveData(snapshot);
+      if (resetAt) {
+        this.records = {};
+        Object.assign(this.runtime, { pendingDates: {}, pendingWrites: {}, historyResetAt: resetAt });
+      }
       for (const commit of commits) this.publishCommittedRecord(commit.key, commit.record);
       if (restored) Object.assign(this.records, restored);
     });
@@ -491,7 +499,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     // Cloud sync can deliver monthly exports after startup. Restore them before
     // replaying the journal, otherwise each single-day export loses its siblings.
     if (this.entryOutput === "monthly" && Object.keys(this.runtime.pendingWrites || {}).length) {
-      await this.restoreMonthlyHistory();
+      await this.restoreMonthlyHistory({ automatic: true });
       const task = (this.analysisQueue || Promise.resolve()).then(async () => {
         const assertCurrent = this.analysisGuard();
         const months = new Map();
@@ -605,7 +613,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     return this.assertOutputPath(`${this.outputFolder}/Months/${month}.md`);
   }
 
-  async restoreMonthlyHistory() {
+  async restoreMonthlyHistory({ automatic = false } = {}) {
     const assertCurrent = this.analysisGuard();
     const task = (this.analysisQueue || Promise.resolve()).then(async () => {
       assertCurrent();
@@ -623,6 +631,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         if (!saved) { skippedMonths++; continue; }
         for (const [key, record] of Object.entries(this.validateRecords(saved))) {
           if (!record.date.startsWith(month + "-")) continue;
+          if (automatic && this.runtime.historyResetAt &&
+              !(Date.parse(record.analyzedAt) > Date.parse(this.runtime.historyResetAt))) continue;
           record.dateBasis ||= LEGACY_DATE_BASIS;
           const identity = this.historyIdentity(record);
           if (identities.has(identity)) continue;
@@ -1681,6 +1691,17 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   async analyzeAllNow(options) {
+    if (options.resetHistory) {
+      const assertCurrent = this.analysisGuard();
+      const reset = (this.analysisQueue || Promise.resolve()).then(async () => {
+        assertCurrent();
+        await this.savePluginData({ resetAt: new Date().toISOString() });
+        this.refreshRenderers();
+      });
+      this.analysisQueue = reset.catch(() => {});
+      await reset;
+      assertCurrent();
+    }
     if (Object.keys(this.runtime.pendingWrites || {}).length) await this.recoverPendingWrites(options);
     if (options.background) this.lastAutomaticReconcileAt = Date.now();
     // An explicit retry bypasses an old pause once. A new rate limit pauses
@@ -2913,6 +2934,17 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
       .setDesc(`Retry saved fallback results, including legacy entries using their original source notes. Successful cloud results are not rerun; missing sources and failed retries keep the existing result.`)
       .addButton((button) => button.setButtonText("Retry fallbacks").onClick(() => {
         void this.plugin.recoverFallbacksWithGroq();
+      }));
+    new Setting(containerEl)
+      .setName("Reset mood history")
+      .setDesc("Clear all saved mood entries and rescan every note in your current analysis scope. Your settings, source notes and existing Markdown exports are kept.")
+      .addButton((button) => button.setButtonText("Reset and rescan").onClick(async () => {
+        if (!window.confirm("Clear all saved mood history and rescan with your current settings?")) return;
+        try {
+          await this.plugin.analyzeAll({ resetHistory: true, force: true });
+        } catch (error) {
+          new Notice("Automatic Mood History: reset and rescan could not finish. " + error.message, 9000);
+        }
       }));
     const support = containerEl.createEl("footer", { cls: "auto-mood-settings-support" });
     support.createEl("p", {

@@ -4,6 +4,25 @@ const { buildMonthlyMarkdown, sha256 } = require("../src/sentiment-core");
 const { Element } = require("./dashboard-dom-fixture");
 
 async function run() {
+  const reset = fixture();
+  const staleDate = "2020-01-01";
+  reset.p.records[staleDate] = { ...priorRecord(), date: staleDate };
+  reset.p.runtime.pendingDates = { [staleDate]: { kind: "storage" } };
+  reset.p.settings.entryOutput = "none";
+  const originalSettings = clone(reset.p.settings);
+  await reset.p.analyzeAll({ resetHistory: true, force: true });
+  assert.deepEqual(reset.p.settings, originalSettings);
+  assert.deepEqual(Object.keys(reset.disk.json.records), [date]);
+  assert.equal(reset.p.providerCalls, 1);
+  assert.deepEqual(reset.disk.json.runtime.pendingDates, {});
+
+  const failedReset = fixture();
+  failedReset.p.records[date] = priorRecord();
+  failedReset.p.saveData = async () => { throw new Error("disk full"); };
+  await assert.rejects(failedReset.p.analyzeAll({ resetHistory: true, force: true }), /disk full/);
+  assert.deepEqual(failedReset.p.records[date], priorRecord());
+  assert.equal(failedReset.p.providerCalls, 0);
+
   const f = fixture(); const { p, disk, files } = f;
   p.settings.entryOutput = "monthly";
   const original = priorRecord();

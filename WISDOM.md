@@ -261,3 +261,5 @@ Confidence is lowest in native mobile behavior. A full-suite pass covers modeled
 2. Biggest missing consideration: Export months writes saved analyzed records; future records still depend on running analysis, either manually or through the opt-in automatic setting.
 3. Main assumption: Publishing the open fix as the next patch release (2.1.2) was intended. If the user meant republishing 2.1.1 without the fix, that would have produced a different result.
 2.3.1: The reported screen is unknown. A saved source path does not guarantee representation in capped analysis input. Historical impact requires checking a particular day.
+
+2.3.2. Least certain: native mobile confirmation; verify on a device. Easily missed: exported Markdown is independently restorable. Assumption: all means all eligible notes under the current settings; expanding scope requires a separate choice.

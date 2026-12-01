@@ -498,3 +498,5 @@ Functional, desktop and mobile layout, mobile runtime and release audit passed. 
 Progress: 90% [#########-]. Diagnosis, implementation, bundle build, and npm test complete. Regression verifies an edited February survives and March still exports. No implementation blocker. Next: 1. Verify settings notices in Obsidian. 2. Merge and release after review.
 2.3.1: [#########-] 90%. Implementation, regression suite and local release audit passed. Next: verify publication and deployed assets.
 2.3.1 [##########] 100% published. Functional, desktop and mobile layout, mobile runtime, and local release audit passed. All published asset hashes verified. Hosted automation was still running at publication.
+
+2.3.2 [#########-] 90%. Reset implemented and regression-tested for settings preservation, scoped rebuild and storage failure. Release audit passed. Next: publish and verify assets.
