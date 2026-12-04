@@ -1,4 +1,4 @@
-# Overlaid desktop trend
+# Overlaid desktop trend, 3.1.0
 
 Combined the four trend plots and retained the existing range, scale, grouping, and visibility controls. Added layout coverage for coincident scores and dashboard coverage for the new defaults and saved preferences. The synthetic README screenshot shows all four series enabled.
 

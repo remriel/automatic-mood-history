@@ -2,7 +2,7 @@
 
 The chart draws Mood, Energy, Connection, and Intensity over one date axis and one score axis. Shared Detail uses the visible series and Full scale fixes the bounds at 1–10. Bands sit behind all traces. The recorded-day explorer displays exact scores.
 
-Without a saved visibility preference, Mood and Energy start visible and Connection and Intensity start hidden. Saved visibility arrays carry forward, including show-all. The source and bundle are on the local chart/overlaid-trends branch based on the published 3.0.0 merge.
+Without a saved visibility preference, Mood and Energy start visible and Connection and Intensity start hidden. Saved visibility arrays carry forward, including show-all. Version 3.1.0 builds on the published 3.0.0 merge. Release evidence is available through the GitHub release and its main-branch workflow.
 
 
 # RESUME HERE - Obsidian Desktop and Shared Detail, 3.0.0

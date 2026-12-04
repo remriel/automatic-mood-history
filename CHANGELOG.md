@@ -1,3 +1,7 @@
+# 3.1.0
+
+- Overlay all four trend series on one chart. Default to Mood and Energy while preserving saved visibility choices.
+
 # 3.0.0
 
 - Require Obsidian Desktop and remove the mobile lifecycle, styling, and verification code.
