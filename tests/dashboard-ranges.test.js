@@ -119,3 +119,32 @@ plugin.records[dateAt(13)].emotions = ["gratitude"];
 plugin.refreshRenderers();
 assert.deepEqual(legend(), ["joy", "gratitude"], "a live redraw reranks the active range");
 console.log("PASS all dashboard ranges, live redraws, temporary detachment, custom form and complete composition periods");
+
+// Inspect aggregate periods and original methods without touching the stored records.
+plugin.records[dateAt(3)] = { date: dateAt(3), dateBasis: "detected-note-date", status: "insufficient" };
+changedDay.analysisSource = "groq";
+plugin.refreshRenderers();
+click("All");
+const choose = (name, value) => {
+  const control = nodes().find(node => node.tagName === "select" && node.getAttribute("aria-label") === name);
+  control.value = value;
+  control.trigger("change");
+  return control;
+};
+const saved = JSON.stringify(plugin.records);
+const period = nodes().find(node => node.getAttribute("aria-label") === "Explore period");
+choose("Explore period", period.children[0].value);
+assert(byClass("auto-mood-readout-date")[0].textContent.includes(extra));
+choose("Scoring method", "groq · 1–10");
+assert.equal(cards()[0], "1");
+assert(byClass("auto-mood-chart-range")[0].textContent.includes("1 insufficient evidence"));
+choose("Rolling average", "30");
+click("7 days");
+assert(byClass("auto-mood-chart-range")[0].textContent.includes("30-calendar-day"));
+choose("Scoring method", "");
+choose("Group by", "day");
+choose("Recorded date", "0");
+assert(byClass("auto-mood-explorer-emotions")[0].textContent.includes("1–5"));
+assert.equal(JSON.stringify(plugin.records), saved);
+const path = nodes().find(node => node.tagName === "path" && node.getAttribute("data-series") === "moodScore");
+assert.equal((path.getAttribute("d").match(/M/g) || []).length, 2, "missing calendar dates split the raw trace");

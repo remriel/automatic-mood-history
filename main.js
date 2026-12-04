@@ -3404,10 +3404,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       filtered = source.value ? records.filter(record => method(record) === source.value) : records;
       const inside = record => record.date >= bounds.start && record.date <= bounds.end;
       shown = filtered.filter(inside);
-      insufficient = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).length;
+      const unscoredDates = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).map(record => record.date);
+      insufficient = unscoredDates.length;
       excluded = records.filter(inside).length - shown.length;
       buckets = trendBuckets(filtered, bounds, unit, rolling);
-      updateSummaryCards(shown, { ...bounds, unit });
+      updateSummaryCards(shown, { ...bounds, unit, unscoredDates });
     };
     refresh();
     let selected = shown.length - 1;
@@ -3745,8 +3746,15 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         bucket.counts.set(emotion, (bucket.counts.get(emotion) || 0) + 1); bucket.total++;
       }
     }
+    for (const date of range?.unscoredDates || []) {
+      const time = trendTime(date);
+      add(time);
+      const bucket = grouped.get(Math.max(first,trendPeriod(time,unit)[0]));
+      bucket.insufficient = (bucket.insufficient || 0) + 1;
+    }
+    const periodState = bucket => bucket.records ? "No displayed emotions recorded" : bucket.insufficient ? "Insufficient evidence" : "No scored records";
     const buckets = [...grouped.values()].sort((a, b) => a.start - b.start);
-    section.createEl("p", { cls: "auto-mood-composition-caption", text: `Share of displayed emotion labels per ${unit}. Includes up to ${COMPOSITION_EMOTION_LIMIT} of the most frequent emotions in this date range. Gray periods have no displayed emotions.` });
+    section.createEl("p", { cls: "auto-mood-composition-caption", text: `Share of displayed emotion labels per ${unit}. Includes up to ${COMPOSITION_EMOTION_LIMIT} of the most frequent emotions in this date range. Gray periods have no displayed emotions. Lighter gray marks insufficient evidence.` });
     const legend = section.createEl("ul", { cls: "auto-mood-composition-legend", attr: { "aria-label": "Emotion colors" } });
     for (const [label, color] of colors) {
       const item = legend.createEl("li");
@@ -3786,7 +3794,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         if (!bucket.total) {
           const rect = make("rect", { x: center - columnWidth / 2, y: y(100), width: columnWidth, height: y(0) - y(100), fill: "#9ca3af", "data-period": iso(bucket.start), "data-column": index, "data-empty": "true" });
           rect.style.setProperty("fill", "#9ca3af", "important");
-          make("title", {}, `${iso(bucket.start)}${bucket.end === bucket.start ? "" : ` to ${iso(bucket.end)}`} · ${bucket.records ? "No displayed emotions recorded" : "No scored records"}`, rect);
+          if (bucket.insufficient) {
+            rect.setAttribute("opacity", ".5");
+            rect.setAttribute("data-insufficient", String(bucket.insufficient));
+          }
+          make("title", {}, `${iso(bucket.start)}${bucket.end === bucket.start ? "" : ` to ${iso(bucket.end)}`} · ${periodState(bucket)}`, rect);
           return;
         }
         let used = 0;
@@ -3810,7 +3822,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const list = details.createEl("ul", { cls: "auto-mood-composition-details" });
     for (const bucket of buckets) {
       const values = labels.filter(label => bucket.counts.has(label)).map(label => `${label}: ${bucket.counts.get(label)} (${(bucket.counts.get(label) / bucket.total * 100).toFixed(1)}%)`);
-      list.createEl("li", { text: `${iso(bucket.start)}${bucket.end === bucket.start ? "" : ` to ${iso(bucket.end)}`}: ${values.join("; ") || (bucket.records ? "No displayed emotions recorded" : "No scored records")}.` });
+      list.createEl("li", { text: `${iso(bucket.start)}${bucket.end === bucket.start ? "" : ` to ${iso(bucket.end)}`}: ${values.join("; ") || (periodState(bucket))}.` });
     }
   }
 
