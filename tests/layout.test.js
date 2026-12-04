@@ -105,6 +105,10 @@ async function inspectLayout(page, label) {
       records[0].confidenceReason = "No content was provided for analysis, so the emotional state cannot be determined.";
       fixture.plugin.records = fixture.plugin.validateRecords(fixture.plugin.records);
       fixture.plugin.renderDashboard(document.getElementById("dashboard"));
+      [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === '14 days').click();
+      const group = document.querySelector('[aria-label="Group by"]');
+      group.value = 'day';
+      group.dispatchEvent(new Event('change'));
       const marks = [...document.querySelectorAll(".auto-mood-svg .data-point")];
       if (marks.length !== 20) throw new Error("Exempt date must have zero chart points");
       if (marks.some(mark => mark.querySelector("title")?.textContent.includes(excludedDate))) throw new Error("Exempt date plotted");

@@ -1,5 +1,9 @@
 # 2.3.0
 
+## 2.4.1
+
+First published release of calendar trend views. The desktop release check now explicitly selects daily grouping when checking that exempt days are omitted.
+
 ## 2.4.0
 
 Daily scores appear for 7–30 days. The 60- and 90-day views add a trailing seven-calendar-day mean. The 180-day view shows Monday-based weekly means and the middle 50% of observed scores. The year view adds a trailing 30-calendar-day mean to weekly scores. All history uses calendar months with variability bands.
