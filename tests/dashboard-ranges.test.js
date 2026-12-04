@@ -148,3 +148,8 @@ assert(byClass("auto-mood-explorer-emotions")[0].textContent.includes("1–5"));
 assert.equal(JSON.stringify(plugin.records), saved);
 const path = nodes().find(node => node.tagName === "path" && node.getAttribute("data-series") === "moodScore");
 assert.equal((path.getAttribute("d").match(/M/g) || []).length, 2, "missing calendar dates split the raw trace");
+
+const plot = byClass("auto-mood-svg")[0];
+plot.getBoundingClientRect = () => ({ left: 100, width: 640 });
+plot.events.click[0]({ clientX: 726 });
+assert(byClass("auto-mood-readout-date")[0].textContent.includes(dateAt(0)), "click maps from viewport coordinates to requested calendar bounds");

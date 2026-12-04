@@ -2560,8 +2560,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     chartView.signature = series.filter(([, property]) => !(this.settings.hiddenChartSeries || []).includes(property)).map(([label]) => label).join(",");
     svg.addEventListener("click", event => {
       if (!shown.length) return;
-      const bounds = svg.getBoundingClientRect();
-      const px = (event.clientX - bounds.left) * previousWidth / bounds.width;
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const px = (event.clientX - rect.left) * previousWidth / rect.width;
       const left = 32, plotWidth = Math.max(1, previousWidth - left - 14);
       const target = trendTime(bounds.start) + Math.max(0, Math.min(1, (px-left)/plotWidth)) * (trendTime(bounds.end)-trendTime(bounds.start));
       const bucket = buckets.find(item => target >= item.start - TREND_DAY/2 && target < item.end + TREND_DAY/2);
