@@ -30,7 +30,7 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 
 ![Daily Mood and Energy scores over 30 days, with a break on the missing day](assets/plugin-month.png)
 
-Folder rules include subfolders. Enter one vault-relative folder per line and use / for notes in the vault root. A blank include list pauses analysis. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date.
+Folder rules include subfolders. Enter one vault-relative folder per line and use / for notes in the vault root. A blank include list pauses analysis. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date. Use **Ambiguous numeric dates** to set a filename convention. **Year–month–day** reads `24-03-04` as March 4, 2024, with two-digit years in the 1969–2068 window. Four-digit year-first dates work automatically.
 
 ## Customize the plugin
 

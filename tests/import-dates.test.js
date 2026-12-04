@@ -25,6 +25,18 @@ p.settings.numericDateOrder = "dmy";
 assert.equal(detect("03-04-2024 (2)"), "2024-04-03");
 assert.equal(p.validateSettings({ numericDateOrder: "mdy" }).numericDateOrder, "mdy");
 assert.equal(p.validateSettings({ numericDateOrder: "guess" }).numericDateOrder, "skip");
+assert.equal(detect("24-03-04"), "2031-02-03", "short years still need opt-in or a Daily Notes format");
+p.settings.numericDateOrder = "ymd";
+assert.equal(p.validateSettings({ numericDateOrder: "ymd" }).numericDateOrder, "ymd");
+assert.equal(detect("24-03-04"), "2024-03-04");
+assert.equal(detect("Notes 24_3_4 (2)"), "2024-03-04");
+assert.equal(detect("99.12.31"), "1999-12-31");
+assert.equal(detect("24-02-29"), "2024-02-29");
+assert.equal(detect("23-02-29"), "2031-02-03", "invalid dates still use creation-day fallback");
+assert.equal(detect("2024-03-04"), "2024-03-04");
+assert.equal(detect("2024-03-04-2"), "2024-03-04", "short-year matches do not start inside a four-digit year-first date");
+assert.equal(detect("03-04-2024"), null, "year-first does not guess year-last ambiguity");
+assert.equal(detect("24-03-04 to 24-03-05"), null, "two distinct year-first dates remain ambiguous");
 p.settings.numericDateOrder = "mdy";
 for (const name of ["2021-12-08", "2021-12-08 (2)", "December 8, 2021 (3)", "2021-12-09 (2)"]) {
   const file = new TFile(`Imported/${name}.md`); files.set(file.path, file);
