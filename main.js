@@ -343,9 +343,82 @@ const ALLOWED_EMOTIONS = [
 const SCORE_MAX = 10;
 const SCORE_FIELDS = ["moodScore", "energyScore", "connectionScore", "intensityScore"];
 
+const TREND_DAY = 86400000;
+const trendTime = date => Date.parse(date + "T00:00:00Z");
+const trendDate = time => new Date(time).toISOString().slice(0, 10);
+
+function trendPeriod(time, unit) {
+  const date = new Date(time);
+  if (unit === "week") {
+    const start = time - ((date.getUTCDay() + 6) % 7) * TREND_DAY;
+    return [start, start + 6 * TREND_DAY];
+  }
+  if (unit === "month") {
+    date.setUTCDate(1);
+    const start = date.getTime();
+    date.setUTCMonth(date.getUTCMonth() + 1);
+    return [start, date.getTime() - TREND_DAY];
+  }
+  return [time, time];
+}
+
+function trendDefaults(days) {
+  return { unit: !days || days > 365 ? "month" : days > 90 ? "week" : "day",
+    rolling: days > 180 && days <= 365 ? 30 : days > 30 && days <= 90 ? 7 : 0 };
+}
+
+// Sorted, filtered observations only. Rolling windows include earlier available
+// history and emit a value only on dates with a score for that metric.
+function trendBuckets(records, bounds, unit, rolling) {
+  const first = trendTime(bounds.start), last = trendTime(bounds.end);
+  const queues = new Map(SCORE_FIELDS.map(field => [field, []]));
+  const buckets = [];
+  for (const record of records) {
+    const time = trendTime(record.date);
+    if (time > last) break;
+    if (time < first - rolling * TREND_DAY) continue;
+    let bucket;
+    if (time >= first) {
+      const [start, end] = trendPeriod(time, unit);
+      bucket = buckets[buckets.length - 1];
+      if (bucket?.start !== Math.max(start, first)) {
+        bucket = { start: Math.max(start, first), end: Math.min(end, last), days: [], metrics: {} };
+        buckets.push(bucket);
+      }
+      bucket.days.push(record.date);
+    }
+    for (const field of SCORE_FIELDS) {
+      const value = record[field];
+      if (!Number.isFinite(value)) continue;
+      const queue = queues.get(field);
+      if (rolling) {
+        while (queue.length && queue[0].time <= time - rolling * TREND_DAY) queue.shift();
+        queue.push({ time, value });
+      }
+      if (!bucket) continue;
+      const metric = bucket.metrics[field] ||= { values: [] };
+      metric.values.push(value);
+      if (rolling) metric.rolling = queue.reduce((sum, point) => sum + point.value, 0) / queue.length;
+    }
+  }
+  for (const bucket of buckets) for (const metric of Object.values(bucket.metrics)) {
+    const values = metric.values.sort((a,b) => a-b);
+    const quantile = fraction => {
+      const pos = (values.length - 1) * fraction, index = Math.floor(pos);
+      return values[index] + (pos - index) * (values[Math.ceil(pos)] - values[index]);
+    };
+    metric.count = values.length;
+    metric.mean = values.reduce((a,b) => a+b, 0) / values.length;
+    metric.low = quantile(.25);
+    metric.high = quantile(.75);
+    delete metric.values;
+  }
+  return buckets;
+}
+
 function displayScores(record) {
   if (record.scoreScale === SCORE_MAX) return record;
-  const scaled = { ...record, scoreScale: SCORE_MAX };
+  const scaled = { ...record, scoreScale: SCORE_MAX, originalScores: Object.fromEntries(SCORE_FIELDS.map(key => [key, record[key]])), originalScale: 5 };
   for (const field of SCORE_FIELDS) {
     const value = record[field];
     scaled[field] = Number.isInteger(value) && value >= 1 && value <= 5
@@ -3219,7 +3292,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       rangeState = last?.custom ? { custom: { ...last.custom } } : { days: last?.days ?? 14 };
       this.dashboardRangeStates.set(element, rangeState);
     }
-    if (complete.length) this.renderTrendChart(wrapper, complete, updateSummaryCards, rangeState);
+    if (timestampRecords.length) this.renderTrendChart(wrapper, complete, updateSummaryCards, rangeState, timestampRecords);
     else updateSummaryCards(complete);
     wrapper.appendChild(emotionHost);
     this.renderHistoryCards(wrapper, [...timestampRecords, ...partitions.legacy.map(displayScores)]);
@@ -3299,31 +3372,44 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
 
-  renderTrendChart(parent, records, updateSummaryCards, rangeState = { days: 14 }) {
+  renderTrendChart(parent, records, updateSummaryCards, rangeState = { days: 14 }, observed = records) {
     const section = parent.createDiv({ cls: "auto-mood-section" });
     section.createEl("h3", { text: "TREND" });
     const rangeText = section.createEl("p", { cls: "auto-mood-chart-range" });
     const rangeControls = section.createDiv({ cls: "auto-mood-range-controls", attr: { role: "group", "aria-label": "Trend time window" } });
     const windows = DASHBOARD_RANGES;
-    const latest = Date.parse(`${records[records.length - 1].date}T00:00:00Z`);
-    const recordsInWindow = days => {
-      if (!days) return records;
-      const { start } = windowBounds(days);
-      let low = 0;
-      let high = records.length;
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        if (records[mid].date < start) low = mid + 1;
-        else high = mid;
-      }
-      return records.slice(low);
+    if (!observed.length) { updateSummaryCards([]); return; }
+    const first = observed[0].date, end = observed[observed.length - 1].date;
+    const windowBounds = days => ({ start: days ? trendDate(Math.max(trendTime("0000-01-01"), trendTime(end) - (days - 1) * TREND_DAY)) : first, end });
+    const method = record => [record.analysisSource || "Unknown analyzer", record.model, "1–" + (record.originalScale || record.scoreScale || SCORE_MAX)].filter(Boolean).join(" · ");
+    const options = section.createDiv({ cls: "auto-mood-trend-options" });
+    const choice = (name, choices) => {
+      const label = options.createEl("label", { text: name });
+      const select = label.createEl("select", { attr: { "aria-label": name } });
+      for (const [value, text] of choices) select.createEl("option", { text, attr: { value } });
+      select.value = choices[0][0];
+      return select;
     };
-    const windowBounds = days => ({ start: days ? new Date(Math.max(Date.parse("0000-01-01T00:00:00Z"), latest - (days - 1) * 86400000)).toISOString().slice(0, 10) : records[0].date, end: records[records.length - 1].date });
-    const selectedBounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
-    let shown = rangeState.custom
-      ? records.filter(record => record.date >= selectedBounds.start && record.date <= selectedBounds.end)
-      : recordsInWindow(rangeState.days ?? 14);
-    updateSummaryCards(shown, selectedBounds);
+    const aggregation = choice("Group by", [["auto","Automatic"],["day","Day"],["week","Week"],["month","Month"]]);
+    const smoothing = choice("Rolling average", [["auto","Automatic"],["0","Off"],["7","7 days"],["30","30 days"]]);
+    const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])]);
+    section.createEl("p", { text: "Analyzers and models can score the same writing differently. Legacy 1–5 scores are mapped to 1–10 for display. Filter by scoring method to compare like with like." });
+    let bounds, filtered, shown, buckets, unit, rolling, insufficient, excluded;
+    const refresh = () => {
+      bounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
+      const span = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
+      const defaults = trendDefaults(rangeState.custom ? span : rangeState.days ?? 14);
+      unit = aggregation.value === "auto" ? defaults.unit : aggregation.value;
+      rolling = smoothing.value === "auto" ? defaults.rolling : Number(smoothing.value);
+      filtered = source.value ? records.filter(record => method(record) === source.value) : records;
+      const inside = record => record.date >= bounds.start && record.date <= bounds.end;
+      shown = filtered.filter(inside);
+      insufficient = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).length;
+      excluded = records.filter(inside).length - shown.length;
+      buckets = trendBuckets(filtered, bounds, unit, rolling);
+      updateSummaryCards(shown, { ...bounds, unit });
+    };
+    refresh();
     let selected = shown.length - 1;
     let redraw = () => {};
     const rangeButtons = windows.map(([label, days]) => {
@@ -3334,8 +3420,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         this.rememberDashboardRange(rangeState);
         customForm.hidden = true;
         customButton.setAttribute("aria-pressed", "false");
-        shown = recordsInWindow(days);
-        updateSummaryCards(shown, windowBounds(days));
+        refresh();
         selected = shown.length - 1;
         for (const control of rangeButtons) control.button.setAttribute("aria-pressed", String(control.days === days));
         redraw();
@@ -3349,8 +3434,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const label = customForm.createEl("label", { text });
       return label.createEl("input", { attr: { type: "date", value, required: "", "aria-label": text } });
     };
-    const startDate = inputDate("Start date", rangeState.custom?.start || records[0].date);
-    const endDate = inputDate("End date", rangeState.custom?.end || records[records.length - 1].date);
+    const startDate = inputDate("Start date", rangeState.custom?.start || first);
+    const endDate = inputDate("End date", rangeState.custom?.end || end);
     customForm.createEl("button", { text: "Apply range", attr: { type: "submit" } });
     const rangeError = customForm.createEl("p", { cls: "auto-mood-range-error", attr: { role: "status", "aria-live": "polite" } });
     customButton.addEventListener("click", () => { customForm.hidden = false; startDate.focus(); });
@@ -3363,9 +3448,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       rangeError.setText("");
       rangeState.custom = { start: startDate.value, end: endDate.value };
       this.rememberDashboardRange(rangeState);
-      shown = records.filter(record => record.date >= startDate.value && record.date <= endDate.value);
+      refresh();
       selected = shown.length - 1;
-      updateSummaryCards(shown, { start: startDate.value, end: endDate.value });
+
       for (const control of rangeButtons) control.button.setAttribute("aria-pressed", "false");
       customButton.setAttribute("aria-pressed", "true");
       redraw();
@@ -3390,10 +3475,14 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     svg.setAttribute("width", "100%");
     svg.setAttribute("height", "260");
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Mood, energy, connection, and intensity scores by date on a one-to-five scale");
+    svg.setAttribute("aria-label", "Mood, energy, connection, and intensity scores by date on a one-to-ten display scale");
     svg.classList.add("auto-mood-svg");
     chart.appendChild(svg);
     this.installChartSeriesControls(svg, legend, series);
+    const periodLabel = options.createEl("label", { text: "Explore period" });
+    const period = periodLabel.createEl("select", { attr: { "aria-label": "Explore period" } });
+    const coverage = section.createEl("p", { cls: "auto-mood-chart-range", attr: { "aria-live": "polite" } });
+    let pickerBucket;
     const explorer = section.createDiv({ cls: "auto-mood-explorer" });
     const header = explorer.createDiv({ cls: "auto-mood-explorer-header" });
     const heading = header.createDiv({ cls: "auto-mood-explorer-heading" });
@@ -3414,13 +3503,26 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const metricIcons = { moodScore: "smile", energyScore: "zap", connectionScore: "users", intensityScore: "signal" };
     let pickerRecords;
     const syncPickerOptions = () => {
-      if (pickerRecords === shown) return;
+      const selectedTime = shown[selected] && trendTime(shown[selected].date);
+      const bucket = unit === "day" ? null : buckets.find(item => selectedTime >= item.start && selectedTime <= item.end);
+      if (pickerRecords === shown && pickerBucket === bucket) return;
+      if (pickerRecords !== shown) {
+        period.empty();
+        periodLabel.hidden = unit === "day" || !buckets.length;
+        if (!periodLabel.hidden) for (const item of buckets) period.createEl("option", { text: trendDate(item.start) + " to " + trendDate(item.end), attr: { value: String(item.start) } });
+      }
       pickerRecords = shown;
+      pickerBucket = bucket;
+      if (bucket) period.value = String(bucket.start);
+      coverage.hidden = !bucket;
+      coverage.setText(bucket ? series.map(([label,key]) => label + ": " + (bucket.metrics[key]?.count || 0) + "/" + ((bucket.end-bucket.start)/TREND_DAY+1) + " days").join(" · ") : "");
       dateSelect.empty();
-      shown.forEach((record, index) => dateSelect.createEl("option", { text: record.date, attr: { value: String(index) } }));
+      const index = bucket ? shown.findIndex(record => record.date === bucket.days[0]) : 0;
+      const dates = bucket ? bucket.days : shown.map(record => record.date);
+      dates.forEach((date, offset) => dateSelect.createEl("option", { text: date, attr: { value: String(index + offset) } }));
       if (!shown.length) dateSelect.createEl("option", { text: "No recorded dates", attr: { value: "" } });
       pickerLabel.setText(shown.length ? "Choose a day" : "No recorded dates");
-      dateSelect.disabled = shown.length < 2;
+      dateSelect.disabled = dates.length < 2;
     };
     const updateReadout = () => {
       const record = shown[selected];
@@ -3439,8 +3541,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         const value = Number.isFinite(record[property]) ? `${record[property]}/${SCORE_MAX}` : "—";
         addCard(label, value, metricIcons[property], property);
       }
+      const raw = record.originalScores || record;
       dayEmotions.hidden = false;
       dayEmotions.empty();
+      dayEmotions.createEl("p", { text: method(record) + " · Recorded scores: " + series.map(([label, key]) => label + " " + (Number.isFinite(raw[key]) ? raw[key] + "/" + (record.originalScale || SCORE_MAX) : "—")).join(", ") });
       dayEmotions.createEl("strong", { cls: "auto-mood-explorer-emotions-heading", text: "Emotions" });
       const emotions = Array.isArray(record.emotions) ? record.emotions.filter(value => typeof value === "string" && value.trim()) : [];
       if (!emotions.length) {
@@ -3455,26 +3559,25 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         }
       }
     };
+    period.addEventListener("change", () => {
+      const bucket = buckets.find(item => String(item.start) === period.value);
+      if (bucket) { selected = shown.findIndex(record => record.date === bucket.days[0]); redraw(); }
+    });
     dateSelect.addEventListener("change", () => { selected = Number(dateSelect.value); redraw(); });
     let previousWidth = 0;
     const draw = (availableWidth) => {
       const width = Math.max(1, Math.floor(availableWidth));
       previousWidth = width;
       syncPickerOptions();
-      if (!shown.length) {
-        svg.replaceChildren();
-        svg.setAttribute("height", "0");
-        svg.style.height = "0px";
+      const days = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
+      rangeText.setText(days + "-day window · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing. Grouped by " + unit + ". " + (unit === "day" ? "" : "Shading shows the middle 50% of scores. ") + (rolling ? "Dashed line: trailing " + rolling + "-calendar-day mean through the last scored day in each period." : ""));
+      if (shown.length) updateReadout();
+      else {
         readout.empty();
-        readout.createEl("p", { cls: "auto-mood-explorer-empty", text: "No scored days in this range." });
+        readout.createEl("p", { text: "No scored days in this range." });
         dayEmotions.empty();
         dayEmotions.hidden = true;
-        rangeText.setText(`${rangeState.custom?.start || startDate.value} to ${rangeState.custom?.end || endDate.value} · 0 recorded days.`);
-        return;
       }
-      rangeText.setText(`${shown[0].date} to ${shown[shown.length - 1].date} · ${shown.length} recorded ${shown.length === 1 ? "day" : "days"} · scores 1–${SCORE_MAX}. Lines connect recorded scores, not estimates for unrecorded days. A missing score breaks its line. The explorer below shows the selected day.`);
-      const times = shown.map(record => Date.parse(`${record.date}T00:00:00Z`));
-      updateReadout();
       const hidden = new Set(this.settings.hiddenChartSeries || []);
       const active = series.filter(([, property]) => !hidden.has(property));
       const rowHeight = 132;
@@ -3495,56 +3598,61 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         return node;
       };
       make("title", {}, "Mood, energy, connection, and intensity trend. Select a recorded day to see its scores and emotions below.");
-      const span = times[times.length - 1] - times[0];
-      const x = (index) => left + (span ? (times[index] - times[0]) * plotWidth / span : plotWidth / 2);
+      const start = trendTime(bounds.start), span = trendTime(bounds.end) - start;
+      const x = time => left + (span ? (time - start) * plotWidth / span : plotWidth / 2);
+      const selectedX = shown[selected] && x(trendTime(shown[selected].date));
       active.forEach((_, row) => {
         if (row % 2 === 0) make("rect", { x: 0, y: row * rowHeight, width, height: rowHeight, class: "series-lane", "aria-hidden": "true" });
       });
-      make("line", { x1: x(selected), y1: top, x2: x(selected), y2: height - 36, class: "selection-guide", "aria-hidden": "true" });
+      if (shown[selected]) make("line", { x1: selectedX, y1: top, x2: selectedX, y2: height - 36, class: "selection-guide", "aria-hidden": "true" });
       active.forEach(([label, property, color], row) => {
         const rowTop = row * rowHeight;
         const y = score => rowTop + top + (SCORE_MAX - score) * 88 / (SCORE_MAX - 1);
         make("text", { x: left, y: rowTop + 16, class: "series-heading" }, label.toUpperCase());
-        const selectedScore = shown[selected][property];
+        const selectedScore = shown[selected]?.[property];
         make("text", { x: width - right, y: rowTop + 16, class: "selected-score", "text-anchor": "end", fill: color }, Number.isFinite(selectedScore) ? `${selectedScore}/${SCORE_MAX}` : "—");
         for (const score of [1, 3, 5, 7, SCORE_MAX]) {
           make("line", { x1: left, y1: y(score), x2: width - right, y2: y(score), class: "grid", "data-grid": property, "data-score": score });
           make("text", { x: 12, y: y(score) + 4, class: "axis-label" }, String(score));
         }
-        const valid = shown.map((record, index) => ({ record, index })).filter(({ record }) => Number.isFinite(record[property]));
-        let previousIndex = -2;
-        const path = valid.map(({ record, index }) => {
-          const command = index === previousIndex + 1 ? "L" : "M";
-          previousIndex = index;
-          return `${command}${x(index)},${y(record[property])}`;
-        }).join(" ");
-        make("path", { d: path, fill: "none", stroke: color, "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", class: "series", "data-series": property, "vector-effect": "non-scaling-stroke" });
-        const pointRadius = Math.max(1.4, Math.min(3.5, plotWidth / Math.max(valid.length, 1) / 3));
-        for (const { record, index } of valid) {
-          const point = make("circle", { cx: x(index), cy: y(record[property]), r: pointRadius, fill: color, class: "data-point", "data-series": property });
-          make("title", {}, `${record.date}: ${label} ${record[property]}/${SCORE_MAX}`, point);
+        let path = "", smooth = "", band = "", previousEnd;
+        const markers = buckets.length <= plotWidth / 9;
+        for (const bucket of buckets) {
+          const metric = bucket.metrics[property];
+          if (!metric) continue;
+          const center = x((bucket.start + bucket.end) / 2);
+          const connected = previousEnd + TREND_DAY === bucket.start;
+          previousEnd = bucket.end;
+          const command = connected ? "L" : "M";
+          path += command + center + "," + y(metric.mean);
+          // A short horizontal tick also keeps isolated dense observations visible.
+          if (!connected && !markers) path += "h0.2";
+          if (rolling) smooth += command + center + "," + y(metric.rolling) + (connected ? "" : "h0.2");
+          if (unit !== "day" && metric.count > 1) {
+            const a = x(bucket.start), b = x(bucket.end);
+            band += "M" + a + "," + y(metric.low) + "H" + b + "V" + y(metric.high) + "H" + a + "Z";
+          }
+          if (markers) {
+            const point = make("circle", { cx: center, cy: y(metric.mean), r: 2.5, fill: color, class: "data-point", "data-series": property });
+            make("title", {}, (unit === "day" ? trendDate(bucket.start) + ": " : trendDate(bucket.start) + " to " + trendDate(bucket.end) + " · ") + label + " " + Number(metric.mean.toFixed(1)) + "/10 · " + metric.count + "/" + ((bucket.end-bucket.start)/TREND_DAY+1) + " days", point);
+          }
         }
+        if (band) make("path", { d: band, fill: color, opacity: .2, "data-series": property });
+        make("path", { d: path, fill: "none", stroke: color, "stroke-width": rolling ? 1 : 1.4, opacity: rolling ? .65 : 1, "stroke-linecap": "round", class: "series", "data-series": property });
+        if (rolling) make("path", { d: smooth, fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "5 3", "data-series": property });
         if (Number.isFinite(selectedScore)) {
-          make("circle", { cx: x(selected), cy: y(selectedScore), r: 6, fill: color, stroke: "var(--amh-surface)", "stroke-width": 2.5, class: "selected-point", "aria-hidden": "true" });
+          make("circle", { cx: selectedX, cy: y(selectedScore), r: 6, fill: color, stroke: "var(--amh-surface)", "stroke-width": 2.5, class: "selected-point", "aria-hidden": "true" });
         }
       });
-      // Keep every data point, but limit date labels to the actual pane width.
-      // Redrawing in CSS-pixel coordinates keeps text legible rather than
-      // shrinking a desktop-sized SVG into a narrow pane.
-      const labelCount = Math.min(shown.length, Math.max(2, Math.floor(plotWidth / 110)));
-      const indices = new Set([0, shown.length - 1]);
-      for (let i = 1; i < labelCount - 1; i += 1) {
-        const target = times[0] + span * i / (labelCount - 1);
-        let nearest = 0;
-        for (let j = 1; j < times.length; j += 1) if (Math.abs(times[j] - target) < Math.abs(times[nearest] - target)) nearest = j;
-        if (x(nearest) >= left + 100 && x(nearest) <= width - right - 100 && [...indices].every(index => Math.abs(x(index) - x(nearest)) >= 100)) indices.add(nearest);
-      }
-      for (const index of indices) {
-        make("text", { x: x(index), y: height - 10, class: "date-label", "text-anchor": shown.length === 1 ? "middle" : index === 0 ? "start" : index === shown.length - 1 ? "end" : "middle" }, shown[index].date);
+      for (const date of new Set([bounds.start, bounds.end])) {
+        make("text", { x: x(trendTime(date)), y: height - 10, class: "date-label", "text-anchor": !span ? "middle" : date === bounds.start ? "start" : "end" }, date);
       }
       this.updateChartSeriesVisibility();
     };
     redraw = () => draw(chart.clientWidth || previousWidth || 640);
+    for (const select of [aggregation, smoothing, source]) select.addEventListener("change", () => {
+      refresh(); selected = shown.length - 1; redraw();
+    });
     const chartView = this.chartSeriesViews.get(svg);
     chartView.redraw = redraw;
     chartView.signature = series.filter(([, property]) => !(this.settings.hiddenChartSeries || []).includes(property)).map(([label]) => label).join(",");
@@ -3553,9 +3661,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const bounds = svg.getBoundingClientRect();
       const px = (event.clientX - bounds.left) * previousWidth / bounds.width;
       const left = 32, plotWidth = Math.max(1, previousWidth - left - 14);
-      const times = shown.map(record => Date.parse(`${record.date}T00:00:00Z`));
-      const target = times[0] + Math.max(0, Math.min(1, (px - left) / plotWidth)) * (times[times.length - 1] - times[0]);
-      selected = times.reduce((best, time, index) => Math.abs(time - target) < Math.abs(times[best] - target) ? index : best, 0);
+      const target = trendTime(bounds.start) + Math.max(0, Math.min(1, (px-left)/plotWidth)) * (trendTime(bounds.end)-trendTime(bounds.start));
+      const bucket = buckets.find(item => target >= item.start - TREND_DAY/2 && target < item.end + TREND_DAY/2);
+      if (!bucket) return;
+      const nearest = bucket.days.reduce((a,b) => Math.abs(trendTime(a)-target) <= Math.abs(trendTime(b)-target) ? a : b);
+      selected = shown.findIndex(record => record.date === nearest);
       redraw();
     });
     redraw();
@@ -3612,14 +3722,21 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const first = Date.parse(`${range?.start || records[0].date}T00:00:00Z`);
     const last = Date.parse(`${range?.end || records[records.length - 1].date}T00:00:00Z`);
     const day = 86400000, span = Math.floor((last - first) / day) + 1;
-    const step = span <= 90 ? 1 : span <= 365 ? 7 : Math.max(7, Math.ceil(span / 90 / 7) * 7);
-    const iso = time => new Date(time).toISOString().slice(0, 10);
+    const unit = range?.unit || trendDefaults(span).unit;
+    const iso = trendDate;
     const labels = [...colors.keys()], grouped = new Map();
-    for (let start = first; start <= last; start += step * day) {
-      grouped.set(start, { start, end: Math.min(last, start + (step - 1) * day), counts: new Map(), total: 0, records: 0 });
-    }
+    // Sparse, very large custom intervals keep blank space for missing periods.
+    const add = time => {
+      const [a,b] = trendPeriod(time, unit), start = Math.max(first,a);
+      if (!grouped.has(start)) grouped.set(start, { start, end: Math.min(last,b), counts: new Map(), total: 0, records: 0 });
+      return Math.min(last,b) + day;
+    };
+    if (span <= 5000) for (let time = first; time <= last;) time = add(time);
     for (const record of records) {
-      const start = first + Math.floor((Date.parse(`${record.date}T00:00:00Z`) - first) / day / step) * step * day;
+      const time = trendTime(record.date);
+      if (time < first || time > last) continue;
+      add(time);
+      const start = Math.max(first,trendPeriod(time,unit)[0]);
       const bucket = grouped.get(start);
       if (!bucket) continue;
       bucket.records++;
@@ -3629,7 +3746,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
     }
     const buckets = [...grouped.values()].sort((a, b) => a.start - b.start);
-    section.createEl("p", { cls: "auto-mood-composition-caption", text: `Share of displayed emotion labels per ${step === 1 ? "day" : `${step}-day period`}. Includes up to ${COMPOSITION_EMOTION_LIMIT} of the most frequent emotions in this date range. Gray periods have no displayed emotions.` });
+    section.createEl("p", { cls: "auto-mood-composition-caption", text: `Share of displayed emotion labels per ${unit}. Includes up to ${COMPOSITION_EMOTION_LIMIT} of the most frequent emotions in this date range. Gray periods have no displayed emotions.` });
     const legend = section.createEl("ul", { cls: "auto-mood-composition-legend", attr: { "aria-label": "Emotion colors" } });
     for (const [label, color] of colors) {
       const item = legend.createEl("li");
@@ -3662,8 +3779,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const ticks = [...new Set([0, Math.floor((span - 1) / 2), span - 1])];
       ticks.forEach((offset, index) => make("text", { x: x(offset), y: height - 7, "text-anchor": index === 0 ? "start" : index === ticks.length - 1 ? "end" : "middle", fill: "var(--amh-text)", opacity: ".8", "font-size": 11 }, tickFormatter.format(new Date(first + offset * day))));
       // Keep the same spacing between periods at every range.
-      const columnWidth = Math.min(30, Math.max(1, slot * step * .7));
+
       buckets.forEach((bucket, index) => {
+        const columnWidth = Math.min(30, slot * ((bucket.end - bucket.start) / day + 1) * .7);
         const center = x(((bucket.start + bucket.end) / 2 - first) / day);
         if (!bucket.total) {
           const rect = make("rect", { x: center - columnWidth / 2, y: y(100), width: columnWidth, height: y(0) - y(100), fill: "#9ca3af", "data-period": iso(bucket.start), "data-column": index, "data-empty": "true" });

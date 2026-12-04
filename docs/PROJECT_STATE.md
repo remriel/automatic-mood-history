@@ -1,3 +1,8 @@
+
+# Calendar trend views, 2.4.0
+
+RESUME HERE. The dashboard builds a read-only view from existing records. Calendar buckets and per-metric rolling means live in src/sentiment-core.js. The day explorer retains original scale and analyzer provenance. Release assets are built by the manifest-triggered workflow.
+
 # README setup guidance, Automatic Mood History 2.3.0
 
 The user requested a README update after the provider release. The README already listed the five supported services and their defaults. This edit clarifies how desktop environment keys and Obsidian secret storage work, device-level setup, and the fact that saving a key does not enable cloud analysis. The provider table remains the single quick reference for the supported environment variable names. No application behavior changed.

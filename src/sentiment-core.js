@@ -48,9 +48,82 @@ const ALLOWED_EMOTIONS = [
 const SCORE_MAX = 10;
 const SCORE_FIELDS = ["moodScore", "energyScore", "connectionScore", "intensityScore"];
 
+const TREND_DAY = 86400000;
+const trendTime = date => Date.parse(date + "T00:00:00Z");
+const trendDate = time => new Date(time).toISOString().slice(0, 10);
+
+function trendPeriod(time, unit) {
+  const date = new Date(time);
+  if (unit === "week") {
+    const start = time - ((date.getUTCDay() + 6) % 7) * TREND_DAY;
+    return [start, start + 6 * TREND_DAY];
+  }
+  if (unit === "month") {
+    date.setUTCDate(1);
+    const start = date.getTime();
+    date.setUTCMonth(date.getUTCMonth() + 1);
+    return [start, date.getTime() - TREND_DAY];
+  }
+  return [time, time];
+}
+
+function trendDefaults(days) {
+  return { unit: !days || days > 365 ? "month" : days > 90 ? "week" : "day",
+    rolling: days > 180 && days <= 365 ? 30 : days > 30 && days <= 90 ? 7 : 0 };
+}
+
+// Sorted, filtered observations only. Rolling windows include earlier available
+// history and emit a value only on dates with a score for that metric.
+function trendBuckets(records, bounds, unit, rolling) {
+  const first = trendTime(bounds.start), last = trendTime(bounds.end);
+  const queues = new Map(SCORE_FIELDS.map(field => [field, []]));
+  const buckets = [];
+  for (const record of records) {
+    const time = trendTime(record.date);
+    if (time > last) break;
+    if (time < first - rolling * TREND_DAY) continue;
+    let bucket;
+    if (time >= first) {
+      const [start, end] = trendPeriod(time, unit);
+      bucket = buckets[buckets.length - 1];
+      if (bucket?.start !== Math.max(start, first)) {
+        bucket = { start: Math.max(start, first), end: Math.min(end, last), days: [], metrics: {} };
+        buckets.push(bucket);
+      }
+      bucket.days.push(record.date);
+    }
+    for (const field of SCORE_FIELDS) {
+      const value = record[field];
+      if (!Number.isFinite(value)) continue;
+      const queue = queues.get(field);
+      if (rolling) {
+        while (queue.length && queue[0].time <= time - rolling * TREND_DAY) queue.shift();
+        queue.push({ time, value });
+      }
+      if (!bucket) continue;
+      const metric = bucket.metrics[field] ||= { values: [] };
+      metric.values.push(value);
+      if (rolling) metric.rolling = queue.reduce((sum, point) => sum + point.value, 0) / queue.length;
+    }
+  }
+  for (const bucket of buckets) for (const metric of Object.values(bucket.metrics)) {
+    const values = metric.values.sort((a,b) => a-b);
+    const quantile = fraction => {
+      const pos = (values.length - 1) * fraction, index = Math.floor(pos);
+      return values[index] + (pos - index) * (values[Math.ceil(pos)] - values[index]);
+    };
+    metric.count = values.length;
+    metric.mean = values.reduce((a,b) => a+b, 0) / values.length;
+    metric.low = quantile(.25);
+    metric.high = quantile(.75);
+    delete metric.values;
+  }
+  return buckets;
+}
+
 function displayScores(record) {
   if (record.scoreScale === SCORE_MAX) return record;
-  const scaled = { ...record, scoreScale: SCORE_MAX };
+  const scaled = { ...record, scoreScale: SCORE_MAX, originalScores: Object.fromEntries(SCORE_FIELDS.map(key => [key, record[key]])), originalScale: 5 };
   for (const field of SCORE_FIELDS) {
     const value = record[field];
     scaled[field] = Number.isInteger(value) && value >= 1 && value <= 5
@@ -534,7 +607,7 @@ function buildMonthlyMarkdown(month, records, { originalScale = false } = {}) {
   return lines.join("\n");
 }
 
-module.exports = {
+module.exports = { trendBuckets, trendDefaults, trendPeriod, trendTime, trendDate, TREND_DAY,
   ALLOWED_EMOTIONS,
   ANALYSIS_SCHEMA,
   SCORE_FIELDS,

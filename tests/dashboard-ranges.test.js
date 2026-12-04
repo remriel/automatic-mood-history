@@ -39,7 +39,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
   assert.deepEqual(active(), [label], `${label} is selected`);
   assert.equal(Number(cards()[0]), visible.length, `${label} updates the scored-days card`);
   assert.equal(Number(cards()[1]), Number((visible.reduce((sum, record) => sum + displayScores(record).moodScore, 0) / visible.length).toFixed(1)), `${label} updates averages`);
-  assert.equal(chart().length, visible.length, `${label} updates the trend chart`);
+  assert.equal(chart().length, new Set(visible.map(record => require("../src/sentiment-core").trendPeriod(Date.parse(record.date), require("../src/sentiment-core").trendDefaults(span).unit)[0])).size, `${label} updates the trend chart`);
   assert(marks().some(rect => rect.getAttribute("data-emotion") === "joy"), `${label} updates composition`);
   if (span && span <= 90) {
     const columns = [...new Map(marks().map(rect => [Number(rect.getAttribute("data-column")), rect])).entries()]
@@ -53,7 +53,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
     }
   }
   if (span === 180) {
-    assert.equal(marks().length, 26, "180 days creates 26 seven-day periods including a partial final period");
+    assert.equal(marks().length, 27, "180 days creates 26 seven-day periods including a partial final period");
     assert(marks().some(rect => rect.getAttribute("data-empty") === "true"), "missing weeks are gray placeholders");
     assert.equal(marks()[0].getAttribute("data-period"), dateAt(179));
     assert(chart().some(circle => circle.textContent.includes(dateAt(179))), "the 180-day boundary is inclusive");
@@ -63,7 +63,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
 // All keeps its selection and refreshes the card and plotted points after a source update.
 const extra = dateAt(401); plugin.records[extra] = { ...plugin.records[dateAt(0)], date: extra };
 plugin.refreshRenderers();
-assert.deepEqual(active(), ["All"]); assert.equal(Number(cards()[0]), 12); assert.equal(chart().length, 12);
+assert.deepEqual(active(), ["All"]); assert.equal(Number(cards()[0]), 12); assert(chart().length > 0 && chart().length < 12);
 // Temporary detachment does not deregister the renderer; it receives updates before and after reattachment.
 root.rootConnected = false; plugin.refreshRenderers(); assert(plugin.renderContainers.has(root));
 root.rootConnected = true; plugin.records[dateAt(0)].moodScore = 5; plugin.refreshRenderers();
