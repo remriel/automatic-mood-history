@@ -6,7 +6,7 @@ Automatic Mood History turns dated Markdown notes into a mood dashboard inside O
 
 **[Download for Obsidian Desktop](https://github.com/remriel/automatic-mood-history/releases/latest)** · [Installation](#requirements-and-installation) · [Privacy](PRIVACY.md)
 
-![Obsidian Desktop showing the 2022–2025 journal folders and four years of monthly mood, energy, connection, and intensity trends](assets/plugin-trend.png)
+![Obsidian Desktop with journal folders for 2022–2025 beside monthly Mood and Energy trends](assets/plugin-trend.png)
 
 - **Spot patterns at your own pace.** Start with two weeks, zoom out to a year, or choose your own dates. Show only the metrics you care about.
 - **Keep your journal in your vault.** Local analysis works offline without an API key. Cloud analysis is optional and runs only after you enable it.
@@ -28,15 +28,13 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 2. Run **Automatic Mood History: Open mood history dashboard** from the command palette and select **Analyze changed**.
 3. Choose a chart range, then select a day to see its recorded scores and emotions. Expand a month under **Day by day** to read summaries and open the source notes.
 
-![The demo vault beside the recorded-day explorer showing scores and emotions for December 31, 2025](assets/plugin-daily-entry.png)
+![Daily Mood and Energy scores over 30 days, with a break on the missing day](assets/plugin-month.png)
 
 Folder rules include subfolders. Enter one vault-relative folder per line and use / for notes in the vault root. A blank include list pauses analysis. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date.
 
 ## Customize the plugin
 
 Use the shortcuts at the top of Settings to jump to Notes & analysis, Dashboard, Cloud provider, or History & storage. Dashboard preferences set the opening range, scale, grouping, and rolling average. You can choose the chart height, visible series, and dashboard sections. Chart controls let you change the current view during use.
-
-![Dashboard settings with opening range, score scale, grouping, rolling average, and chart height controls](assets/plugin-settings.png)
 
 Notes & analysis controls the scan scope, filename dates, startup behavior, and analysis limits. Cloud provider groups credentials, consent, connection testing, and fallback retries. History & storage groups output, export, recovery, and reset.
 
