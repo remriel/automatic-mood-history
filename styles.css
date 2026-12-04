@@ -956,6 +956,107 @@
 .auto-mood-trend-options label[hidden] { display: none; }
 .auto-mood-trend-options select { max-width: 100%; min-height: 44px; }
 
+/* Compact trend filters and chart controls. */
+.auto-mood-trend-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.auto-mood-trend-filters,
+.auto-mood-trend-display {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--amh-frame);
+  background: var(--amh-surface-alt);
+}
+.auto-mood-trend-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  align-items: end;
+  gap: 6px 8px;
+}
+.auto-mood-trend-options { display: contents; }
+.auto-mood-trend-options label,
+.auto-mood-trend-filters .auto-mood-range-controls label {
+  display: grid;
+  gap: 3px;
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.auto-mood-trend-options label {
+  flex: 1 1 7rem;
+}
+.auto-mood-trend-options label[hidden] { display: none; }
+.auto-mood-trend-options select,
+.auto-mood-trend-filters .auto-mood-range-controls select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 34px;
+  max-width: 100%;
+  font: inherit;
+}
+.auto-mood-trend-filters .auto-mood-range-controls {
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  align-items: end;
+  margin: 0;
+}
+.auto-mood-trend-filters .auto-mood-range-controls label {
+  min-width: 6.5rem;
+}
+.auto-mood-trend-filters .auto-mood-range-navigation {
+  gap: 4px;
+}
+.auto-mood-trend-filters .auto-mood-range-navigation button {
+  min-width: 34px;
+  min-height: 34px;
+}
+.auto-mood-trend-options .auto-mood-method-field,
+.auto-mood-trend-options .auto-mood-period-field {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.auto-mood-trend-options .auto-mood-method-field select,
+.auto-mood-trend-options .auto-mood-period-field select {
+  flex: 1 1 8rem;
+  width: auto;
+}
+.auto-mood-trend-filters .auto-mood-custom-range {
+  flex-basis: 100%;
+  justify-content: flex-start;
+  margin: 2px 0 0;
+}
+.auto-mood-trend-display {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.auto-mood-trend-display-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.auto-mood-trend-field-label {
+  font-size: .75rem;
+  font-weight: 700;
+}
+.auto-mood-trend-display .auto-mood-scale-controls,
+.auto-mood-trend-display .auto-mood-chart-legend {
+  justify-content: flex-start;
+  margin: 0;
+}
+.auto-mood-trend-display .auto-mood-chart-range {
+  margin: 0;
+}
+
 .auto-mood-settings-nav {
   display: flex;
   flex-wrap: wrap;

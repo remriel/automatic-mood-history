@@ -1,3 +1,7 @@
+# RESUME HERE - Compact trend controls
+
+The Trend section places range and analysis filters in one panel, with scale and series controls in another. The panels stack in narrow panes. Trend chart marks retain accessible labels without hover tooltips. The custom range and grouped-period selectors stay in the filter panel.
+
 # RESUME HERE - Date range navigation
 
 The latest recorded window anchors each preset. Arrows step by the selected number of calendar days and stay within the history bounds. The offset lives in the open dashboard state and resets when another preset is selected. The saved range keeps its existing format. Custom and All disable the arrows.

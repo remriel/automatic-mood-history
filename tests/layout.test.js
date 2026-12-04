@@ -91,7 +91,7 @@ async function inspectLayout(page, label) {
       const marks = [...svg.querySelectorAll('circle[data-series="intensityScore"]')];
       if (marks.length !== records.length - 2) throw new Error('Missing intensity is omitted rather than plotted as zero');
       const mark = marks[0];
-      if (!mark.querySelector('title').textContent.includes(records[1].date + ': Intensity 10/10')) throw new Error('Intensity tooltip uses saved score and date');
+      if (!mark.getAttribute('aria-label').includes(records[1].date + ': Intensity 10/10')) throw new Error('Intensity accessible label uses saved score and date');
       const top = Number(svg.querySelector('.grid[data-score="10"]').getAttribute('y1'));
       if (Number(mark.getAttribute('cy')) !== top) throw new Error('Intensity ten aligns with the top gridline');
       if (svg.querySelectorAll('.grid[data-score="10"]').length !== 1) throw new Error('All metrics share one axis');
@@ -127,7 +127,7 @@ async function inspectLayout(page, label) {
       group.dispatchEvent(new Event('change'));
       const marks = [...document.querySelectorAll(".auto-mood-svg .data-point")];
       if (marks.length !== 20) throw new Error("Exempt date must have zero chart points");
-      if (marks.some(mark => mark.querySelector("title")?.textContent.includes(excludedDate))) throw new Error("Exempt date plotted");
+      if (marks.some(mark => mark.getAttribute("aria-label")?.includes(excludedDate))) throw new Error("Exempt date plotted");
       document.querySelectorAll(".auto-mood-month").forEach(panel => { panel.open = true; panel.dispatchEvent(new Event("toggle")); });
       if (!document.querySelector(".auto-mood-insufficient")) throw new Error("Exempt date must show no scores in the history");
       if (!document.querySelector(".auto-mood-cards")?.textContent.includes("5")) throw new Error("Scored count must exclude exempt date");
@@ -174,7 +174,7 @@ async function inspectLayout(page, label) {
       'All': ['10', '3.0', '3.0', '3.0', '3.0']
     };
     await page.getByLabel('Group by', { exact: true }).selectOption('day');
-    const chartDates = () => page.locator('.auto-mood-svg circle[data-series="moodScore"]').evaluateAll(nodes => nodes.map(node => node.querySelector('title').textContent.slice(0, 10)));
+    const chartDates = () => page.locator('.auto-mood-svg circle[data-series="moodScore"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label').slice(0, 10)));
     const cardValues = () => page.locator('.auto-mood-card-value').allTextContents();
     await page.getByRole('combobox', { name: 'Date range' }).selectOption('14');
     assert.equal(await page.getByRole('combobox', { name: 'Date range' }).inputValue(), '14', '14 days is selected');

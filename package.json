@@ -1,6 +1,6 @@
 {
   "name": "automatic-mood-history",
-  "version": "3.2.3",
+  "version": "3.2.4",
   "private": true,
   "description": "Track mood, energy, and emotions from dated notes with offline scoring and optional cloud analysis.",
   "scripts": {

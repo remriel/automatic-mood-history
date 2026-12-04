@@ -1,3 +1,7 @@
+# Compact trend controls, 3.2.4
+
+The dashboard uses the approved two-panel layout. Functional tests passed locally. Browser layout checks run in GitHub CI and the release workflow.
+
 # Date range navigation
 
 The Trend dropdown and full-period arrows passed functional and browser layout tests. The 3.2.3 release also includes optional year–month–day parsing for ambiguous filenames.

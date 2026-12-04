@@ -1,3 +1,7 @@
+# 3.2.4
+
+- Compact the Trend filters and chart controls into two responsive panels and remove their hover tooltips.
+
 # 3.2.3
 
 - Replace the Trend range buttons with a Date range dropdown and arrows that move by one selected period.

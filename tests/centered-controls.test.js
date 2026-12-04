@@ -10,36 +10,37 @@ const { fixtureHTML } = require("./layout-fixture");
     for (const width of [280, 320, 640, 1000]) for (const largeText of [false, true]) {
       await page.evaluate(options => fixture.configure(options), { paneWidth: width, largeText, count: 20 });
       const layout = await page.evaluate(() => {
-        const centeredRows = (containerSelector, childSelector) => {
-          const container = document.querySelector(containerSelector).getBoundingClientRect();
-          const rows = [];
-          for (const el of document.querySelectorAll(childSelector)) {
-            const box = el.getBoundingClientRect();
-            let row = rows.find(value => Math.abs(value.top - box.top) < 1);
-            if (!row) rows.push(row = { top: box.top, left: box.left, right: box.right });
-            else { row.left = Math.min(row.left, box.left); row.right = Math.max(row.right, box.right); }
-          }
-          return rows.map(row => Math.abs((row.left + row.right) / 2 - (container.left + container.right) / 2));
+        const filters = document.querySelector('.auto-mood-trend-filters');
+        const display = document.querySelector('.auto-mood-trend-display');
+        const rect = element => {
+          const box = element.getBoundingClientRect();
+          return { top: box.top, left: box.left, right: box.right };
         };
-        const buttonStyle = selector => {
-          const style = getComputedStyle(document.querySelector(selector));
-          return [style.minHeight, style.fontSize, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
-        };
+        const controls = [...document.querySelectorAll('.auto-mood-trend-controls select, .auto-mood-trend-controls button')];
+        const overflow = controls.filter(element => {
+          if (!element.getClientRects().length) return false;
+          const panel = element.closest('.auto-mood-trend-filters, .auto-mood-trend-display').getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return box.left < panel.left - 1 || box.right > panel.right + 1;
+        }).map(element => element.getAttribute('aria-label') || element.textContent);
         return {
-          ranges: centeredRows('.auto-mood-range-controls', '.auto-mood-range-controls label, .auto-mood-range-navigation'),
-          series: centeredRows('.auto-mood-chart-legend', '.auto-mood-chart-legend li'),
-          actions: centeredRows('.auto-mood-toolbar', '.auto-mood-actions button'),
-          styles: ['.auto-mood-range-controls button', '.auto-mood-series-toggle', '.auto-mood-actions button'].map(buttonStyle)
+          filters: rect(filters),
+          display: rect(display),
+          overflow,
+          tooltips: document.querySelectorAll('.auto-mood-trend-controls [title], .auto-mood-svg title').length
         };
       });
-      for (const name of ['ranges', 'series', 'actions']) assert(layout[name].every(offset => offset <= 2), `${width}px ${largeText ? '200%' : '100%'}: ${name} rows are centered`);
-      for (const style of layout.styles.slice(1)) assert.deepEqual(style, layout.styles[0], `${width}px: buttons share the range controls' dimensions`);
+      assert.deepEqual(layout.overflow, [], String(width) + 'px: controls fit inside their panels');
+      assert.equal(layout.tooltips, 0, 'trend controls and chart have no hover tooltips');
+      if (width === 1000 && !largeText) {
+        assert(Math.abs(layout.filters.top - layout.display.top) < 2, 'wide panes place the two panels side by side');
+      }
+      if (width === 280 || largeText) {
+        assert(layout.display.top > layout.filters.top, 'narrow or enlarged panes stack the panels');
+      }
       await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
-      const custom = await page.locator('.auto-mood-custom-range button').evaluate(el => {
-        const style = getComputedStyle(el); return [style.minHeight, style.fontSize, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
-      });
-      assert.deepEqual(custom, layout.styles[0], `${width}px: custom apply button matches`);
+      assert(await page.getByRole('button', { name: 'Apply range' }).isVisible(), 'custom dates remain available');
     }
-    console.log('PASS centered dashboard controls, including wrapped rows and enlarged text');
+    console.log('PASS compact trend controls, responsive panels, custom dates, and removed tooltips');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
