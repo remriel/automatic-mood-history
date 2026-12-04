@@ -50,6 +50,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
   const visible = Object.values(plugin.records).filter(record => !span || record.date >= dateAt(span - 1));
   assert.deepEqual(active(), [label], `${label} is selected`);
   assertSingleAxis();
+  assert(!byClass("auto-mood-chart-range")[0].textContent.includes("Dashed line"), "rolling average starts off for every preset");
   const detailTicks = axisTicks();
   const storedScores = JSON.stringify(plugin.records);
   fullScaleButton().trigger("click");

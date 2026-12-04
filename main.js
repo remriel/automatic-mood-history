@@ -3397,7 +3397,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       return select;
     };
     const aggregation = choice("Group by", [["auto","Automatic"],["day","Day"],["week","Week"],["month","Month"]]);
-    const smoothing = choice("Rolling average", [["auto","Automatic"],["0","Off"],["7","7 days"],["30","30 days"]]);
+    const smoothing = choice("Rolling average", [["0","Off"],["auto","Automatic"],["7","7 days"],["30","30 days"]]);
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])]);
     section.createEl("p", { text: "Analyzers and models can score the same writing differently. Legacy 1–5 scores are mapped to 1–10 for display. Filter by scoring method to compare like with like." });
     let bounds, shown, buckets, unit, rolling, insufficient, excluded, latest;

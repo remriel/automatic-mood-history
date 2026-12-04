@@ -1,3 +1,7 @@
+# 3.1.2
+
+- Default the trend chart rolling average to Off.
+
 # 3.1.1
 
 - Make the recorded-day explorer more compact.
