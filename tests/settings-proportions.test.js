@@ -60,6 +60,25 @@ const { fixtureHTML } = require("./layout-fixture");
         assert(row.control.width >= row.info.width - 2, `${label} editor uses the available width`);
       }
     }
+    await page.evaluate(() => fixture.configure({ settingsView: true, paneWidth: 1000 }));
+    await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Dashboard", exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), "Dashboard");
+    await page.getByRole("combobox", { name: "Opening score scale" }).selectOption("full");
+    await page.getByRole("combobox", { name: "Opening grouping" }).selectOption("week");
+    await page.getByRole("combobox", { name: "Opening rolling average" }).selectOption("days7");
+    await page.getByRole("combobox", { name: "Chart height" }).selectOption("compact");
+    await page.getByRole("switch", { name: "Show summary cards" }).click();
+    await page.evaluate(() => {
+      const dashboard = document.getElementById("dashboard");
+      dashboard.hidden = false;
+      fixture.plugin.dashboardRangeStates.delete(dashboard);
+      fixture.plugin.renderDashboard(dashboard);
+    });
+    assert.equal(await page.getByRole("button", { name: /^Full scale/ }).getAttribute("aria-pressed"), "true");
+    assert.equal(await page.getByRole("combobox", { name: "Group by" }).inputValue(), "week");
+    assert.equal(await page.getByRole("combobox", { name: "Rolling average", exact: true }).inputValue(), "7");
+    assert.equal(await page.locator(".auto-mood-svg").getAttribute("height"), "202");
+    assert(await page.locator(".auto-mood-cards").isHidden());
     console.log("PASS settings proportions: content-sized rows, balanced desktop columns, full-width folder editors, control sizing and 200% text");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

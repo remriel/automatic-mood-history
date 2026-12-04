@@ -22,11 +22,17 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 
 ![Desktop history card with the scoring method, four scores, emotions, and a fictional summary](assets/plugin-daily-entry.png)
 
+## Customize the plugin
+
+Use the shortcuts at the top of Settings to jump to Notes & analysis, Dashboard, Cloud provider, or History & storage. Dashboard preferences set the opening range, scale, grouping, and rolling average. You can choose the chart height, visible series, and dashboard sections. Chart controls let you change the current view during use.
+
+Notes & analysis controls the scan scope, filename dates, startup behavior, and analysis limits. Cloud provider groups credentials, consent, connection testing, and fallback retries. History & storage groups output, export, recovery, and reset.
+
 ## Reading the trend chart
 
 Mood, Energy, Connection, and Intensity overlap on one chart. Mood and Energy are visible by default. Use the series buttons to show or hide each metric. **Shared Detail** scales the shared Y-axis to the visible scores within the selected dates. The labels are scores out of 10. Select **Full scale (1–10)** for fixed bounds. A ring marks the latest actual score when it falls inside the selected range. Selecting another day updates the explorer.
 
-Automatic grouping shows daily scores for 7 to 90 days, Monday-based weekly groups for 180 days and 1 year, and calendar months for All. Rolling average starts Off. When set to Automatic, the 60- and 90-day views add a 7-calendar-day mean and the 1-year view adds a 30-calendar-day mean. Use **Custom** for your own dates, or set **Group by** and **Rolling average** independently.
+Automatic grouping shows daily scores for 7 to 90 days, Monday-based weekly groups for 180 days and 1 year, and calendar months for All. Rolling average starts on Automatic. With Automatic, the 60- and 90-day views add a 7-calendar-day mean and the 1-year view adds a 30-calendar-day mean. Use **Custom** for your own dates, or set **Group by** and **Rolling average** independently.
 
 Rolling means use only scores within the selected dates. An aggregated rolling point ends on the last scored day for its metric in that period. Empty periods break the lines. Shaded bands show the middle 50% of grouped scores. Small dots preserve recorded extremes at their actual dates.
 
