@@ -68,7 +68,7 @@ async function inspectLayout(page, label) {
       }
     }
     await page.getByRole("button", { name: "Full scale (1–10)", exact: true }).click();
-    const grids = page.locator('.auto-mood-svg .grid[data-grid="moodScore"]');
+    const grids = page.locator('.auto-mood-svg .grid');
     const fullMin = await grids.first().getAttribute("y1");
     const fullMax = await grids.last().getAttribute("y1");
     assert.equal(Number(fullMin) - Number(fullMax), 220, "the desktop plot has 220 CSS pixels of score height");
@@ -80,6 +80,7 @@ async function inspectLayout(page, label) {
       const records = Object.values(fixture.plugin.records).filter(r => r.dateBasis === 'detected-note-date' && r.status === 'complete').sort((a, b) => a.date.localeCompare(b.date));
       records[0].intensityScore = null;
       records[1].intensityScore = 10;
+      records[1].energyScore = 10;
       records[2].intensityScore = null;
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
       [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === 'All').click();
@@ -89,9 +90,11 @@ async function inspectLayout(page, label) {
       if (marks.length !== records.length - 2) throw new Error('Missing intensity is omitted rather than plotted as zero');
       const mark = marks[0];
       if (!mark.querySelector('title').textContent.includes(records[1].date + ': Intensity 10/10')) throw new Error('Intensity tooltip uses saved score and date');
-      const top = Number(svg.querySelector('.grid[data-grid="intensityScore"][data-score="10"]').getAttribute('y1'));
+      const top = Number(svg.querySelector('.grid[data-score="10"]').getAttribute('y1'));
       if (Number(mark.getAttribute('cy')) !== top) throw new Error('Intensity ten aligns with the top gridline');
-      if (svg.querySelectorAll('.series-heading').length !== 4) throw new Error('Each metric has a separate labeled chart');
+      if (svg.querySelectorAll('.grid[data-score="10"]').length !== 1) throw new Error('All metrics share one axis');
+      const energy = [...svg.querySelectorAll('circle[data-series="energyScore"]')].find(point => point.getAttribute('cx') === mark.getAttribute('cx'));
+      if (energy?.getAttribute('cy') !== mark.getAttribute('cy')) throw new Error('Equal scores on the same date overlap across metrics');
       if (!document.querySelector('.auto-mood-cards').textContent.includes('AVG INTENSITY')) throw new Error('Intensity average is present');
       const traces = [...svg.querySelectorAll('.series')];
       if (traces.length !== 4 || traces.some(t => getComputedStyle(t).strokeDasharray !== 'none')) throw new Error('Each series has a solid line');
@@ -275,7 +278,6 @@ async function inspectLayout(page, label) {
     assert.equal(await page.locator('.auto-mood-explorer-emotions-empty').innerText(), 'No emotions recorded for this day.');
     assert.deepStrictEqual(await recordedEmotions(), [], 'a day without emotions does not retain the prior selection');
     await datePicker.selectOption({ label: '2099-01-01' });
-    assert.equal(await page.locator('.auto-mood-svg .selected-score').first().textContent(), '1/10', 'each plot labels the selected score');
     const selectedX = await page.locator('.auto-mood-svg .selected-point').first().getAttribute('cx');
     assert.equal(Number(selectedX), positions[0], 'selected point follows the keyboard-selected day');
     await page.getByRole('button', { name: '90 days', exact: true }).click();

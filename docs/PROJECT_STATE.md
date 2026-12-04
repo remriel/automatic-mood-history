@@ -1,3 +1,10 @@
+# RESUME HERE - Overlaid desktop trend
+
+The chart draws Mood, Energy, Connection, and Intensity over one date axis and one score axis. Shared Detail uses the visible series and Full scale fixes the bounds at 1–10. Bands sit behind all traces. The recorded-day explorer displays exact scores.
+
+Without a saved visibility preference, Mood and Energy start visible and Connection and Intensity start hidden. Saved visibility arrays carry forward, including show-all. The source and bundle are on the local chart/overlaid-trends branch based on the published 3.0.0 merge.
+
+
 # RESUME HERE - Obsidian Desktop and Shared Detail, 3.0.0
 
 The 3.0.0 release candidate combines the Shared Detail chart work from db1145a with the switch to Obsidian Desktop. The root manifest is the source used directly by release packaging. Mobile foreground/background hooks and coarse-pointer layout rules are retired. Desktop startup, scheduled recovery, provider consent, vault I/O, history formats, and narrow-pane and keyboard behavior remain supported.

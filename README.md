@@ -2,7 +2,7 @@
 
 Explore mood, energy, connection, and intensity across dated notes in Obsidian Desktop. Local analysis works offline. Optional cloud analysis supports Groq, OpenAI, Anthropic Claude, Google Gemini, and DeepSeek.
 
-![Desktop trend with Shared Detail selected and the latest recorded values marked by rings](assets/plugin-trend.png)
+![Desktop trend with four overlaid metrics, Shared Detail selected, and the latest values marked by rings](assets/plugin-trend.png)
 
 The screenshots show fictional records rendered by the plugin in the desktop browser fixture.
 
@@ -24,7 +24,7 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 
 ## Reading the trend chart
 
-**Shared Detail** sets one Y-axis for the metrics you have shown, using the scores plotted within the selected dates. The labels are scores out of 10. Select **Full scale (1–10)** for fixed bounds. A ring marks the latest actual score when it falls inside the selected range. Selecting another day updates the explorer.
+Mood, Energy, Connection, and Intensity overlap on one chart. Mood and Energy are visible by default. Use the series buttons to show or hide each metric. **Shared Detail** scales the shared Y-axis to the visible scores within the selected dates. The labels are scores out of 10. Select **Full scale (1–10)** for fixed bounds. A ring marks the latest actual score when it falls inside the selected range. Selecting another day updates the explorer.
 
 Automatic grouping shows daily scores for 7 to 90 days, Monday-based weekly groups for 180 days and 1 year, and calendar months for All. The 60- and 90-day views add a 7-calendar-day rolling mean. The 1-year view adds a 30-calendar-day rolling mean. Use **Custom** for your own dates, or set **Group by** and **Rolling average** independently.
 

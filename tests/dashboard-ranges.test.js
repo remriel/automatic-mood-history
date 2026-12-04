@@ -32,32 +32,32 @@ const composition = () => byClass("auto-mood-composition-chart")[0];
 const marks = () => composition().walk().filter(el => el.tagName === "rect");
 const active = () => nodes().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
 const activeIn = element => element.walk().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
-const axisByMetric = () => Object.fromEntries(["moodScore", "energyScore", "connectionScore", "intensityScore"]
-  .map(property => [property, byClass("grid").filter(line => line.getAttribute("data-grid") === property)
-    .map(line => Number(line.getAttribute("data-score")))])
-  .filter(([, ticks]) => ticks.length));
-const boundsFor = property => { const ticks = axisByMetric()[property]; return [ticks[0], ticks.at(-1)]; };
-const assertSharedScale = () => {
-  const ticks = Object.values(axisByMetric());
-  assert(ticks.length > 0);
-  for (const axis of ticks) assert.deepEqual(axis, ticks[0]);
+const axisTicks = () => byClass("grid").map(line => Number(line.getAttribute("data-score")));
+const axisBounds = () => { const ticks = axisTicks(); return [ticks[0], ticks.at(-1)]; };
+const assertSingleAxis = () => {
+  const ticks = axisTicks();
+  assert(ticks.length > 1);
+  assert.deepEqual(ticks, [...new Set(ticks)], "the chart draws one axis for all series");
 };
 const fullScaleButton = () => nodes().find(el => el.tagName === "button" && el.textContent.startsWith("Full scale"));
 assert.equal(button("Shared Detail").getAttribute("aria-pressed"), "true");
+assert.deepEqual(plugin.validateSettings({}).hiddenChartSeries, ["connectionScore", "intensityScore"]);
+assert.deepEqual(plugin.validateSettings({ hiddenChartSeries: [] }).hiddenChartSeries, [], "a saved show-all preference survives reload");
+assert.deepEqual(byClass("auto-mood-series-toggle").filter(el => el.getAttribute("aria-pressed") === "true").map(el => el.textContent), ["Mood", "Energy"]);
 assert.deepEqual(active(), ["14 days"]);
 for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["All", 0]]) {
   click(label);
   const visible = Object.values(plugin.records).filter(record => !span || record.date >= dateAt(span - 1));
   assert.deepEqual(active(), [label], `${label} is selected`);
-  assertSharedScale();
-  const detailAxes = axisByMetric();
+  assertSingleAxis();
+  const detailTicks = axisTicks();
   const storedScores = JSON.stringify(plugin.records);
   fullScaleButton().trigger("click");
   assert.equal(fullScaleButton().getAttribute("aria-pressed"), "true");
-  assertSharedScale();
-  assert.deepEqual(boundsFor("moodScore"), [1, 10]);
+  assertSingleAxis();
+  assert.deepEqual(axisBounds(), [1, 10]);
   button("Shared Detail").trigger("click");
-  assert.deepEqual(axisByMetric(), detailAxes);
+  assert.deepEqual(axisTicks(), detailTicks);
   assert.equal(JSON.stringify(plugin.records), storedScores);
 
   assert.equal(Number(cards()[0]), visible.length, `${label} updates the scored-days card`);
@@ -199,31 +199,31 @@ const setCustom = (start, end) => {
 setCustom("2040-01-02", "2040-01-08");
 choose("Group by", "month");
 choose("Rolling average", "7");
-assert.deepEqual(boundsFor("moodScore"), [4, 10], "the preceding score of one stays out of all bucket marks");
+assert.deepEqual(axisBounds(), [4, 10], "the preceding score of one stays out of all bucket marks");
 assert.equal(byClass("latest-actual").length, 0, "the latest record is outside the custom range");
 assert(byClass("trend-extreme").some(dot => dot.textContent.includes("Mood 9/10") && dot.textContent.includes("2040-01-04")));
-const aggregatedAxis = axisByMetric();
+const aggregatedAxis = axisTicks();
 choose("Recorded date", "2");
-assert.deepEqual(axisByMetric(), aggregatedAxis, "exploring an in-range outlier leaves the axis stable");
+assert.deepEqual(axisTicks(), aggregatedAxis, "exploring an in-range outlier leaves the axis stable");
 setCustom("2040-01-05", "2040-01-08");
-assert.deepEqual(boundsFor("moodScore"), [4, 6], "flat scores have useful headroom");
+assert.deepEqual(axisBounds(), [4, 6], "flat scores have useful headroom");
 assert.equal(byClass("trend-extreme").length, 0);
 plugin.settings.hiddenChartSeries = ["connectionScore", "intensityScore"];
 plugin.updateChartSeriesVisibility();
-assertSharedScale();
-assert.deepEqual(boundsFor("moodScore"), [4, 10], "the visible energy scores widen both panels");
+assertSingleAxis();
+assert.deepEqual(axisBounds(), [4, 10], "the visible energy scores widen the shared chart axis");
 plugin.settings.hiddenChartSeries = ["energyScore", "connectionScore", "intensityScore"];
 plugin.updateChartSeriesVisibility();
-assert.deepEqual(boundsFor("moodScore"), [4, 6]);
+assert.deepEqual(axisBounds(), [4, 6]);
 setCustom("2040-01-05", "2040-01-09");
-assert.deepEqual(boundsFor("moodScore"), [4, 10]);
+assert.deepEqual(axisBounds(), [4, 10]);
 const ring = byClass("latest-actual")[0];
 assert(ring.textContent.includes("Mood 10/10") && ring.textContent.includes("2040-01-09"));
 assert.equal(ring.getAttribute("cx"), byClass("date-label").at(-1).getAttribute("x"), "the latest ring is at the actual end date");
 choose("Recorded date", "0");
 assert.equal(byClass("latest-actual")[0].textContent, ring.textContent, "the ring stays on the latest record while another day is explored");
 setCustom("2040-01-05", "2040-01-05");
-assert.deepEqual(boundsFor("moodScore"), [4, 6], "the single-point custom range stays visible");
+assert.deepEqual(axisBounds(), [4, 6], "the single-point custom range stays visible");
 assert.equal(chart().length, 1);
 setCustom("2040-01-10", "2040-01-11");
 assert.equal(byClass("auto-mood-svg")[0].getAttribute("hidden"), "");
