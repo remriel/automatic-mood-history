@@ -3503,7 +3503,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const header = explorer.createDiv({ cls: "auto-mood-explorer-header" });
     const heading = header.createDiv({ cls: "auto-mood-explorer-heading" });
     heading.createEl("h4", { text: "Explore a recorded day" });
-    heading.createEl("p", { text: "Select a day to view its recorded scores and emotions." });
     const addIcon = (parent, name) => {
       const icon = parent.createEl("span", { cls: "auto-mood-explorer-icon", attr: { "aria-hidden": "true" } });
       setIcon?.(icon, name);

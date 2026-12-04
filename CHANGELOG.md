@@ -1,3 +1,7 @@
+# 3.1.1
+
+- Make the recorded-day explorer more compact.
+
 # 3.1.0
 
 - Overlay all four trend series on one chart. Default to Mood and Energy while preserving saved visibility choices.

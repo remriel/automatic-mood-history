@@ -703,8 +703,8 @@
 .auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
 .auto-mood-svg .selected-point:not(.latest-actual) { pointer-events: none; }
 .auto-mood-explorer {
-  margin-top: 12px;
-  padding: 14px 16px;
+  margin-top: 8px;
+  padding: 6px 8px;
   border: 2px solid #8b8b82;
   color: #f9f8f1;
   background: linear-gradient(120deg, #26331a, #202915);
@@ -714,8 +714,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 14px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .auto-mood-explorer-heading {
@@ -726,21 +726,20 @@
 .auto-mood-explorer-header h4 {
   margin: 0;
   color: #f9f8f1;
-  font-size: clamp(1.05rem, 2.2cqi, 1.45rem);
+  font-size: 1rem;
   font-weight: 900;
   line-height: 1.15;
   letter-spacing: .025em;
   text-transform: uppercase;
 }
 
-.auto-mood-explorer-header p { margin: 4px 0 0; color: #e8e7dc; font-size: .88rem; line-height: 1.35; }
 .auto-mood-explorer-picker {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
-  width: min(18rem, 100%);
-  min-height: 48px;
+  width: min(13rem, 100%);
+  min-height: 36px;
   padding: 6px 10px;
   border: 2px solid #ffea32;
   border-radius: 8px;
@@ -776,9 +775,8 @@
 .auto-mood-readout-date, .auto-mood-readout-value {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-height: 60px;
-  padding: 8px 10px;
+  gap: 2px;
+  padding: 4px 8px;
   border: 2px solid #858581;
   border-inline-start: 7px solid var(--amh-day-accent);
   border-radius: 8px;
@@ -801,7 +799,7 @@
 .auto-mood-explorer-icon { display: flex; flex: 0 0 auto; color: var(--amh-day-accent, #ffea32); }
 .auto-mood-explorer-icon svg { width: 1.4rem; height: 1.4rem; }
 .auto-mood-readout-label .auto-mood-explorer-icon svg { width: 1rem; height: 1rem; }
-.auto-mood-readout-score { margin-top: auto; color: #f9f8f1; font-size: clamp(1.25rem, 2.52cqi, 1.85rem); font-weight: 900; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.auto-mood-readout-score { margin-top: auto; color: #f9f8f1; font-size: clamp(1rem, 2cqi, 1.35rem); font-weight: 900; line-height: 1.35; font-variant-numeric: tabular-nums; }
 .auto-mood-readout-date { --amh-day-accent: #181818; border: 2px solid #ffeb52; background: #ffeb52; }
 .auto-mood-readout-date .auto-mood-readout-label, .auto-mood-readout-date .auto-mood-readout-score { color: #181818; }
 .auto-mood-readout-date .auto-mood-readout-score { font-size: clamp(.9rem, 1.68cqi, 1.33rem); }
@@ -815,16 +813,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px 8px;
   width: 70%;
-  margin: 10px auto 0;
-  padding: 8px 10px;
+  margin: 6px auto 0;
+  padding: 6px 8px;
   border: 1px solid #858581;
   border-inline-start: 7px solid #ffea32;
   border-radius: 8px;
   background: #1d1d1d;
   color: #f9f8f1;
 }
+.auto-mood-explorer-emotions > p { margin: 0; overflow-wrap: anywhere; }
 .auto-mood-explorer-emotions[hidden] { display: none; }
 .auto-mood-explorer-emotions-heading { color: #f9f8f1; font-size: .75rem; font-weight: 900; letter-spacing: .025em; line-height: 1.4; text-transform: uppercase; }
 .auto-mood-explorer-emotions-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-width: 100%; margin: 0; padding: 0; list-style: none; }
@@ -858,7 +857,6 @@
 }
 
 @container auto-mood (max-width: 30rem) {
-  .auto-mood-explorer { padding: 12px; }
   .auto-mood-explorer-picker { gap: 6px; padding-inline: 8px; }
   .auto-mood-picker-label { font-size: .8rem; }
   .auto-mood-picker-chevron { padding-left: 6px; }
