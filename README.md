@@ -6,7 +6,7 @@ Automatic Mood History turns dated Markdown notes into a mood dashboard inside O
 
 **[Download for Obsidian Desktop](https://github.com/remriel/automatic-mood-history/releases/latest)** · [Installation](#requirements-and-installation) · [Privacy](PRIVACY.md)
 
-![Shared Detail chart comparing mood, energy, connection and intensity across two weeks](assets/plugin-trend.png)
+![All-history chart showing monthly trends for mood, energy, connection, and intensity across four years and 1,414 fictional entries](assets/plugin-trend.png)
 
 - **Spot patterns at your own pace.** Start with two weeks, zoom out to a year, or choose your own dates. Show only the metrics you care about.
 - **Keep your journal in your vault.** Local analysis works offline without an API key. Cloud analysis is optional and runs only after you enable it.
