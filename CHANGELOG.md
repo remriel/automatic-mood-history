@@ -1,3 +1,7 @@
+# 3.2.2
+
+- Add a Year–month–day option for ambiguous numeric filenames.
+
 # 3.2.0
 
 - Organize settings by task and add chart, dashboard, and analysis preferences.

@@ -487,6 +487,8 @@ async function inspectLayout(page, label) {
     await inspectLayout(page, "settings after toggle and typing input");
     await page.getByRole("combobox", { name: "Ambiguous numeric dates" }).selectOption("mdy");
     assert.strictEqual(await page.evaluate(() => fixture.plugin.settings.numericDateOrder), "mdy");
+    await page.getByRole("combobox", { name: "Ambiguous numeric dates" }).selectOption({ label: "Year–month–day" });
+    assert.strictEqual(await page.evaluate(() => fixture.plugin.settings.numericDateOrder), "ymd");
     await page.getByRole("combobox", { name: "Markdown history output" }).selectOption("none");
     await page.evaluate(() => {
       fixture.configure({ count: 1, paneWidth: 280 });

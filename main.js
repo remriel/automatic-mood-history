@@ -1159,6 +1159,7 @@ const {
 const { morningPagesSentiment, MORNING_PAGES_ANALYZER_VERSION } = morningPagesFallback;
 
 const validModel = value => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9/_.-]{0,199}$/.test(value.trim());
+const NUMERIC_DATE_ORDERS = ["skip", "mdy", "dmy", "ymd"];
 const AUTO_DATE_FORMATS = ["YYYY-MM-DD", "YYYY.MM.DD", "YYYY_MM_DD", "YYYYMMDD", "DD-MM-YYYY", "MM-DD-YYYY", "D MMM YYYY", "MMMM D, YYYY", "MMMM D YYYY", "D MMMM YYYY", "MMM D YYYY", "MMM D, YYYY"];
 
 const CURRENT_DATE_BASIS = "detected-note-date";
@@ -1450,7 +1451,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     if (!isObject(saved)) return settings;
     if (["daily", "monthly", "none"].includes(saved.entryOutput)) settings.entryOutput = saved.entryOutput;
     if (saved.defaultRange === null || DASHBOARD_RANGE_DAYS.includes(saved.defaultRange)) settings.defaultRange = saved.defaultRange;
-    if (["skip", "mdy", "dmy"].includes(saved.numericDateOrder)) settings.numericDateOrder = saved.numericDateOrder;
+    if (NUMERIC_DATE_ORDERS.includes(saved.numericDateOrder)) settings.numericDateOrder = saved.numericDateOrder;
     for (const key of ["enableGroq", "autoAnalyze", "analyzeOnStartup"]) settings[key] = saved[key] === true;
     for (const [key, choices] of Object.entries(DASHBOARD_CHOICES)) {
       if (Object.hasOwn(choices, saved[key])) settings[key] = saved[key];
@@ -1957,7 +1958,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         if (Object.keys(this.runtime.pendingWrites || {}).length) throw new Error("Finish pending result recovery before changing Markdown output.");
       }
       if (key === "folderScope" && !["include", "all"].includes(value)) throw new Error("Choose a valid analysis scope.");
-      if (key === "numericDateOrder" && !["skip", "mdy", "dmy"].includes(value)) throw new Error("Choose a valid numeric date order.");
+      if (key === "numericDateOrder" && !NUMERIC_DATE_ORDERS.includes(value)) throw new Error("Choose a valid numeric date order.");
       if (key === "defaultRange" && value !== null && !DASHBOARD_RANGE_DAYS.includes(value)) throw new Error("Choose a valid dashboard range.");
       if (Object.hasOwn(DASHBOARD_CHOICES, key) && !Object.hasOwn(DASHBOARD_CHOICES[key], value)) throw new Error("Choose a listed chart preference.");
       if (Object.hasOwn(ANALYSIS_LIMITS, key)) {
@@ -2046,12 +2047,17 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       "YYYY-M-D", "YYYY.M.D", "YYYY_M_D", "M-D-YYYY", "D-M-YYYY", "M.D.YYYY", "D.M.YYYY", "M_D_YYYY", "D_M_YYYY",
       "D MMM, YYYY", "D MMMM, YYYY", "Do MMM YYYY", "Do MMMM YYYY", "MMM Do, YYYY", "MMMM Do, YYYY", "MMM Do YYYY", "MMMM Do YYYY"
     ].filter(Boolean))];
+    const order = this.settings.numericDateOrder;
     const parse = text => {
       const matches = new Set();
       const iso = (year, month, day) => `${year}-${String(Number(month)).padStart(2, "0")}-${String(Number(day)).padStart(2, "0")}`;
-      const yearFirst = text.match(/^(\d{4})([-._])(\d{1,2})\2(\d{1,2})$/);
+      const yearFirst = text.match(/^(\d{4})([-._])(\d{1,2})\2(\d{1,2})$/)
+        || (order === "ymd" && text.match(/^(\d{2})([-._])(\d{1,2})\2(\d{1,2})$/));
       if (yearFirst) {
-        const date = iso(yearFirst[1], yearFirst[3], yearFirst[4]);
+        const [year, , month, day] = yearFirst.slice(1);
+        // Match Moment's default two-digit year window (1969–2068).
+        const fullYear = year.length === 4 ? year : (Number(year) < 69 ? "20" : "19") + year;
+        const date = iso(fullYear, month, day);
         if (validDate(date)) matches.add(date);
         return matches;
       }
@@ -2060,7 +2066,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         const mdy = iso(numeric[4], numeric[1], numeric[3]);
         const dmy = iso(numeric[4], numeric[3], numeric[1]);
         for (const date of [mdy, dmy]) if (validDate(date)) matches.add(date);
-        if (matches.size > 1 && ["mdy", "dmy"].includes(this.settings.numericDateOrder)) return new Set([this.settings.numericDateOrder === "mdy" ? mdy : dmy]);
+        if (matches.size > 1 && ["mdy", "dmy"].includes(order)) return new Set([order === "mdy" ? mdy : dmy]);
         return matches;
       }
       if (typeof moment !== "function") return matches;
@@ -2077,16 +2083,18 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const exact = parse(name);
     if (exact.size) return { date: exact.size === 1 ? [...exact][0] : null, ambiguous: exact.size > 1 };
     // Importers commonly add duplicate counters or a title to a dated name.
-    // Extract complete tokens, never guess two-digit years or date ranges.
+    // Extract complete tokens. Short years require the explicit year-first option.
     const candidates = new Set();
     const tokenName = name.replace(/_/g, " ");
-    for (const pattern of [
+    const tokenPatterns = [
       /(?:^|[^A-Za-z0-9])(\d{4}([-._])\d{1,2}\2\d{1,2})(?!\d)/g,
       /(?:^|[^A-Za-z0-9])(\d{1,2}([-._])\d{1,2}\2\d{4})(?!\d)/g,
       /(?:^|[^A-Za-z0-9])(\d{8})(?!\d)/g,
       /(?:^|[^A-Za-z0-9])(\d{1,2}(?:st|nd|rd|th)? [A-Za-z]+,? \d{4})(?!\d)/g,
       /(?:^|[^A-Za-z0-9])([A-Za-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4})(?!\d)/g
-    ]) {
+    ];
+    if (order === "ymd") tokenPatterns.push(/(?:^|[^A-Za-z0-9])(?<!\d{4}[-._])(\d{2}([-._])\d{1,2}\2\d{1,2})(?!\d)/g);
+    for (const pattern of tokenPatterns) {
       for (const match of name.matchAll(pattern)) candidates.add(match[1]);
       for (const match of tokenName.matchAll(pattern)) candidates.add(match[1]);
     }
@@ -3113,7 +3121,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const base = `filters:\n  and:\n    - file.inFolder("${this.entriesFolder}")\n    - type == "automatic-mood-entry"\nproperties:\n  mood:\n    displayName: Mood\n  energy:\n    displayName: Energy\n  connection:\n    displayName: Connection\n  intensity:\n    displayName: Intensity\n  score_scale:\n    displayName: Score scale\n  analysis_source:\n    displayName: Analyzer\nviews:\n  - type: table\n    name: Mood history\n    order:\n      - date\n      - mood\n      - energy\n      - connection\n      - intensity\n      - score_scale\n      - emotions\n      - confidence\n      - analysis_source\n      - source_notes\n`;
     const legacyScoreGuide = `- **Mood:** 1 strongly negative or severe distress; 3 mixed or neutral; 5 strongly positive.\n- **Energy:** 1 depleted or inert; 5 highly activated.\n- **Connection:** 1 isolated or unseen; 5 deeply connected or supported.\n- **Intensity:** 1 emotionally muted; 5 extremely forceful or emotionally charged.`;
     const scoreGuide = `- **Mood:** 1 strongly negative or severe distress, 5–6 mixed or neutral, 10 strongly positive.\n- **Energy:** 1 depleted or inert to 10 highly activated.\n- **Connection:** 1 isolated or unseen to 10 deeply connected or supported.\n- **Intensity:** 1 emotionally muted to 10 extremely forceful or emotionally charged.\n\nThe dashboard converts older 1–5 results for comparison without reanalysis. Older daily exports keep their original values. In daily note properties, a missing score_scale indicates 1–5.`;
-    const methodology = `---\ntype: "guide"\n---\n\n# Mood History methodology\n\n[[${this.outputFolder}/Mood History|Back to Mood History]]\n\n## Date grouping\n\nEligible Markdown notes use an unambiguous date detected in their filename, using the Daily Notes format and common date formats. Undated names use the local calendar day of their Obsidian creation timestamp. Ambiguous dates are skipped. Include/exclude folder settings determine eligibility; frontmatter dates and aliases do not change the group. Generated Mood History files and notes in the Obsidian trash folder are excluded. Undated notes without a valid creation timestamp are skipped. Records created by earlier filename/frontmatter-based versions are preserved and labeled as legacy in the dashboard. Legacy records are retried with their original saved source notes, while keeping their legacy date.\n\n## Scores\n\n${scoreGuide}\n\n## Evidence rules\n\nThe analyzer consolidates allowed Markdown notes assigned to the same date, removes duplicate paragraphs, and hashes the result. It runs again only when that day's source changes. Empty and image-only dates are recorded as insufficient evidence.\n\nThe prompt distinguishes the author's feelings from quoted text, abstract analysis, negation, and feelings attributed to other people. The result is still an inference. It is not a medical assessment or an objective fact.\n\n## Cloud analysis and fallback\n\nWhen cloud analysis is disabled, unavailable, paused, or returns an unusable response, new or changed writing is scored locally with Morning Pages Analytics built-in feelings and topics word lists and marked Morning Pages fallback. Counts determine mood, energy, connection, and intensity; the result is a low-confidence approximation that does not interpret context or negation. Provider retries respect the existing retry pause; an unchanged saved result is preserved if its retry fails. The API key comes from the selected provider’s desktop environment variable or Obsidian secret storage (1.11.4+). It is never written to plugin data or generated notes. Every completed entry records its analyzer.\n`;
+    const methodology = `---\ntype: "guide"\n---\n\n# Mood History methodology\n\n[[${this.outputFolder}/Mood History|Back to Mood History]]\n\n## Date grouping\n\nEligible Markdown notes use an unambiguous date detected in their filename, using the Daily Notes format and common date formats. Undated names use the local calendar day of their Obsidian creation timestamp. Ambiguous numeric dates are skipped by default. Use Ambiguous numeric dates in settings to choose a convention. Include/exclude folder settings determine eligibility; frontmatter dates and aliases do not change the group. Generated Mood History files and notes in the Obsidian trash folder are excluded. Undated notes without a valid creation timestamp are skipped. Records created by earlier filename/frontmatter-based versions are preserved and labeled as legacy in the dashboard. Legacy records are retried with their original saved source notes, while keeping their legacy date.\n\n## Scores\n\n${scoreGuide}\n\n## Evidence rules\n\nThe analyzer consolidates allowed Markdown notes assigned to the same date, removes duplicate paragraphs, and hashes the result. It runs again only when that day's source changes. Empty and image-only dates are recorded as insufficient evidence.\n\nThe prompt distinguishes the author's feelings from quoted text, abstract analysis, negation, and feelings attributed to other people. The result is still an inference. It is not a medical assessment or an objective fact.\n\n## Cloud analysis and fallback\n\nWhen cloud analysis is disabled, unavailable, paused, or returns an unusable response, new or changed writing is scored locally with Morning Pages Analytics built-in feelings and topics word lists and marked Morning Pages fallback. Counts determine mood, energy, connection, and intensity; the result is a low-confidence approximation that does not interpret context or negation. Provider retries respect the existing retry pause; an unchanged saved result is preserved if its retry fails. The API key comes from the selected provider’s desktop environment variable or Obsidian secret storage (1.11.4+). It is never written to plugin data or generated notes. Every completed entry records its analyzer.\n`;
     await this.writeTextFile(this.dashboardPath, this.entryOutput === "daily" ? dashboard : this.compactDashboardText(dashboard), false);
     assertCurrent();
     await this.upgradeDashboardLayout();
@@ -4055,8 +4063,8 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     });
     new Setting(notes)
       .setName("Ambiguous numeric dates")
-      .setDesc("For filenames such as 03-04-2024. Unambiguous dates and written month names work in either order. After changing this, run Analyze changed notes to regroup affected days.")
-      .addDropdown(dropdown => dropdown.addOptions({ skip: "Skip ambiguous dates", mdy: "Month–day–year", dmy: "Day–month–year" })
+      .setDesc("Choose how to read ambiguous filename dates. For example, Year–month–day reads 24-03-04 as March 4, 2024. Four-digit year-first dates and written month names are recognized automatically. Run Analyze changed notes to regroup affected days.")
+      .addDropdown(dropdown => dropdown.addOptions({ skip: "Skip ambiguous dates", mdy: "Month–day–year", dmy: "Day–month–year", ymd: "Year–month–day" })
         .setValue(this.plugin.settings.numericDateOrder || "skip").onChange(async value => { await this.plugin.updateSetting("numericDateOrder", value); }));
     new Setting(notes)
       .setName("Analyze note changes automatically")
