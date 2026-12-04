@@ -1005,7 +1005,7 @@
   margin: 0;
 }
 .auto-mood-trend-filters .auto-mood-range-controls label {
-  min-width: 6.5rem;
+  min-width: min(100%, 6.5rem);
 }
 .auto-mood-trend-filters .auto-mood-range-navigation {
   gap: 4px;
