@@ -700,7 +700,6 @@
 .auto-mood-scale-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
 .auto-mood-range-controls button:focus-visible,
 .auto-mood-scale-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
-.auto-mood-svg .series-lane { fill: var(--amh-surface-alt); stroke: var(--amh-grid); opacity: .65; }
 .auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
 .auto-mood-svg .selected-point:not(.latest-actual) { pointer-events: none; }
 .auto-mood-explorer {
@@ -867,9 +866,6 @@
   .auto-mood-day-readout { grid-template-columns: minmax(0, 1fr); }
   .auto-mood-readout-value:last-child { grid-column: auto; width: 100%; }
 }
-
-.auto-mood-svg .series-heading { fill: var(--amh-text); font-family: var(--font-interface); font-size: 11px; font-weight: 900; letter-spacing: .08em; }
-.auto-mood-svg .selected-score { fill: var(--amh-text); font-family: var(--font-monospace); font-size: 12px; font-weight: 900; }
 
 .auto-mood-custom-range { display: flex; flex-wrap: wrap; align-items: end; justify-content: center; gap: 10px; margin: 0 0 16px; }
 .auto-mood-custom-range[hidden] { display: none; }

@@ -1187,6 +1187,7 @@ const EMOTION_COLORS = new Map(Object.entries({
 const COMPOSITION_EMOTION_LIMIT = 10;
 const DASHBOARD_RANGES = [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["All", 0]];
 const DASHBOARD_RANGE_DAYS = DASHBOARD_RANGES.map(([, days]) => days);
+const DEFAULT_HIDDEN_CHART_SERIES = Object.freeze(["connectionScore", "intensityScore"]);
 
 const DEFAULT_SETTINGS = {
   provider: "groq",
@@ -1479,7 +1480,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       this.settingsValidationError = `${error.message} Fix folder settings before analyzing.`;
       settings.outputFolder = saved.outputFolder;
     }
-    settings.hiddenChartSeries = Array.isArray(saved.hiddenChartSeries) ? Array.from(new Set(saved.hiddenChartSeries.filter(value => ["moodScore", "energyScore", "connectionScore", "intensityScore"].includes(value)))) : [];
+    settings.hiddenChartSeries = Array.isArray(saved.hiddenChartSeries)
+      ? Array.from(new Set(saved.hiddenChartSeries.filter(value => SCORE_FIELDS.includes(value))))
+      : [...DEFAULT_HIDDEN_CHART_SERIES];
     return settings;
   }
 
@@ -3314,6 +3317,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     provenance.setText(`Detected date groups: ${timestampRecords.length} · ${providerCounts.length ? providerCounts.join(" · ") + " · " : ""}${localCount} local · ${reviewedCount} reviewed backfill · ${fallbackCount} local fallback · ${morningPagesCount} Morning Pages fallback · ${timestampRecords.length - complete.length} insufficient evidence. ${records.length - timestampRecords.length} previous-grouping or legacy records appear in history outside the charts.${legacyFallbackCount ? ` ${legacyFallbackCount} legacy fallback entries can be recovered with Retry fallback entries.` : ""}`);
   }
 
+  get hiddenTrendSeries() {
+    return this.settings.hiddenChartSeries ?? DEFAULT_HIDDEN_CHART_SERIES;
+  }
+
   installChartSeriesControls(svg, legend, series) {
     const controls = [];
     const empty = legend.parentElement.createEl("p", { cls: "auto-mood-chart-empty", text: "All lines are hidden. Select a series to show it.", attr: { role: "status" } });
@@ -3328,7 +3335,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         if (this.savingChartVisibility) return;
         this.savingChartVisibility = true;
         const previous = this.settings.hiddenChartSeries;
-        const hidden = new Set(Array.isArray(previous) ? previous : []);
+        const hidden = new Set(this.hiddenTrendSeries);
         if (hidden.has(property)) hidden.delete(property); else hidden.add(property);
         this.settings.hiddenChartSeries = Array.from(hidden);
         this.updateChartSeriesVisibility();
@@ -3346,7 +3353,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   updateChartSeriesVisibility() {
-    const hidden = new Set(Array.isArray(this.settings.hiddenChartSeries) ? this.settings.hiddenChartSeries : []);
+    const hidden = new Set(this.hiddenTrendSeries);
     for (const [svg, view] of this.chartSeriesViews || []) {
       for (const { button, label, property } of view.controls) {
         const visible = !hidden.has(property);
@@ -3587,7 +3594,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         dayEmotions.empty();
         dayEmotions.hidden = true;
       }
-      const hidden = new Set(this.settings.hiddenChartSeries || []);
+      const hidden = new Set(this.hiddenTrendSeries);
       const active = series.filter(([, property]) => !hidden.has(property));
       const fullScale = Boolean(rangeState.fullScale);
       const activeFields = active.map(([, property]) => property);
@@ -3610,11 +3617,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         return;
       }
       const plotHeight = 220;
-      const rowHeight = plotHeight + 52;
-      const height = active.length * rowHeight + 24;
+      const height = plotHeight + 52;
       const left = 32;
       const right = 14;
-      const top = 25;
+      const top = 16;
       const plotWidth = Math.max(1, width - left - right);
       svg.setAttribute("height", String(height));
       svg.style.height = `${height}px`;
@@ -3630,23 +3636,21 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const start = trendTime(bounds.start), span = trendTime(bounds.end) - start;
       const x = time => left + (span ? (time - start) * plotWidth / span : plotWidth / 2);
       const selectedX = shown[selected] && x(trendTime(shown[selected].date));
-      active.forEach((_, row) => {
-        make("rect", { x: 4, y: row * rowHeight + 4, width: Math.max(0, width - 8), height: rowHeight - 8, rx: 5, class: "series-lane", "aria-hidden": "true" });
-      });
-      if (shown[selected]) make("line", { x1: selectedX, y1: top, x2: selectedX, y2: height - 36, class: "selection-guide", "aria-hidden": "true" });
-      active.forEach(([label, property, color], row) => {
-        const rowTop = row * rowHeight;
-        const y = score => rowTop + top + (max - score) * plotHeight / (max - min);
-        make("text", { x: left, y: rowTop + 16, class: "series-heading" }, label.toUpperCase());
+      const y = score => top + (max - score) * plotHeight / (max - min);
+      for (let score = min; score <= max; score++) {
+        make("line", { x1: left, y1: y(score), x2: width - right, y2: y(score), class: "grid", "data-score": score });
+        make("text", { x: 12, y: y(score) + 4, class: "axis-label" }, String(score));
+      }
+      const bands = make("g", { "aria-hidden": "true", "pointer-events": "none" });
+      if (shown[selected]) make("line", { x1: selectedX, y1: top, x2: selectedX, y2: top + plotHeight, class: "selection-guide", "aria-hidden": "true" });
+      const traces = make("g", { "pointer-events": "none" });
+      const points = make("g");
+      const highlights = make("g");
+      const markers = buckets.length <= plotWidth / 9;
+      for (const [label, property, color] of active) {
         const selectedScore = shown[selected]?.[property];
-        make("text", { x: width - right, y: rowTop + 16, class: "selected-score", "text-anchor": "end", fill: color }, Number.isFinite(selectedScore) ? `${selectedScore}/${SCORE_MAX}` : "—");
-        for (let score = min; score <= max; score++) {
-          make("line", { x1: left, y1: y(score), x2: width - right, y2: y(score), class: "grid", "data-grid": property, "data-score": score });
-          make("text", { x: 12, y: y(score) + 4, class: "axis-label" }, String(score));
-        }
         let path = "", smooth = "", band = "", previousEnd;
         const extremePoints = [];
-        const markers = buckets.length <= plotWidth / 9;
         for (const bucket of buckets) {
           const metric = bucket.metrics[property];
           if (!metric) continue;
@@ -3664,27 +3668,27 @@ class AutomaticMoodHistoryPlugin extends Plugin {
             band += "M" + a + "," + y(metric.low) + "H" + b + "V" + y(metric.high) + "H" + a + "Z";
           }
           if (markers) {
-            const point = make("circle", { cx: center, cy: y(metric.mean), r: 2.5, fill: color, class: "data-point", opacity: .65, "data-series": property });
+            const point = make("circle", { cx: center, cy: y(metric.mean), r: 2.5, fill: color, class: "data-point", opacity: .65, "data-series": property }, undefined, points);
             make("title", {}, (unit === "day" ? trendDate(bucket.start) + ": " : trendDate(bucket.start) + " to " + trendDate(bucket.end) + " · ") + label + " " + Number(metric.mean.toFixed(1)) + "/10 · " + metric.count + "/" + ((bucket.end-bucket.start)/TREND_DAY+1) + " days", point);
           }
         }
-        if (band) make("path", { d: band, fill: color, opacity: .09, "data-series": property, "pointer-events": "none" });
-        make("path", { d: path, fill: "none", stroke: color, "stroke-width": rolling ? 1 : 1.4, opacity: rolling ? .65 : 1, "stroke-linecap": "round", class: "series", "data-series": property, "pointer-events": "none" });
-        if (rolling) make("path", { d: smooth, fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "5 3", "data-series": property, "pointer-events": "none" });
+        if (band) make("path", { d: band, fill: color, opacity: .08, "data-series": property }, undefined, bands);
+        make("path", { d: path, fill: "none", stroke: color, "stroke-width": rolling ? 1 : 1.4, opacity: rolling ? .65 : 1, "stroke-linecap": "round", class: "series", "data-series": property }, undefined, traces);
+        if (rolling) make("path", { d: smooth, fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "5 3", "data-series": property }, undefined, traces);
         for (const { time, value } of extremePoints) {
-          const dot = make("circle", { cx: x(time), cy: y(value), r: 2, fill: color, opacity: .65, class: "trend-extreme" });
+          const dot = make("circle", { cx: x(time), cy: y(value), r: 2, fill: color, opacity: .65, class: "trend-extreme" }, undefined, points);
           make("title", {}, `Recorded ${label} ${value}/${SCORE_MAX} · ${trendDate(time)}`, dot);
         }
         const latestScore = latest?.[property];
         const latestSelected = Number.isFinite(latestScore) && latest === shown[selected];
         if (Number.isFinite(selectedScore) && !latestSelected) {
-          make("circle", { cx: selectedX, cy: y(selectedScore), r: 4, fill: color, stroke: "var(--amh-surface)", "stroke-width": 1.5, class: "selected-point", "aria-hidden": "true" });
+          make("circle", { cx: selectedX, cy: y(selectedScore), r: 4, fill: color, stroke: "var(--amh-surface)", "stroke-width": 1.5, class: "selected-point", "aria-hidden": "true" }, undefined, highlights);
         }
         if (Number.isFinite(latestScore)) {
-          const ring = make("circle", { cx: x(trendTime(latest.date)), cy: y(latestScore), r: 5, fill: "var(--amh-surface)", stroke: color, "stroke-width": 2, class: latestSelected ? "latest-actual selected-point" : "latest-actual" });
+          const ring = make("circle", { cx: x(trendTime(latest.date)), cy: y(latestScore), r: 5, fill: "var(--amh-surface)", stroke: color, "stroke-width": 2, class: latestSelected ? "latest-actual selected-point" : "latest-actual" }, undefined, highlights);
           make("title", {}, `Latest actual ${label} ${latestScore}/${SCORE_MAX} · ${latest.date}`, ring);
         }
-      });
+      }
       for (const date of new Set([bounds.start, bounds.end])) {
         make("text", { x: x(trendTime(date)), y: height - 10, class: "date-label", "text-anchor": !span ? "middle" : date === bounds.start ? "start" : "end" }, date);
       }
@@ -3696,7 +3700,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     });
     const chartView = this.chartSeriesViews.get(svg);
     chartView.redraw = redraw;
-    chartView.signature = series.filter(([, property]) => !(this.settings.hiddenChartSeries || []).includes(property)).map(([label]) => label).join(",");
+    chartView.signature = series.filter(([, property]) => !this.hiddenTrendSeries.includes(property)).map(([label]) => label).join(",");
     svg.addEventListener("click", event => {
       if (!shown.length) return;
       const rect = svg.getBoundingClientRect();
