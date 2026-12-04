@@ -4,7 +4,7 @@ const vm = require("node:vm");
 const { TextEncoder, TextDecoder } = require("node:util");
 const manifest = require("../manifest.json");
 
-// Run the actual release bundle without process, Buffer, Node imports or disk APIs.
+// Exercise the packaged desktop plugin with a mock vault and controlled environment keys.
 function fixture(interceptRequest) {
   class TFile {
     constructor(path) {
@@ -15,19 +15,18 @@ function fixture(interceptRequest) {
   }
   class TFolder {}
   const files = new Map(), text = new Map(), secrets = new Map(), timers = new Map();
-  const document = new EventTarget(), window = new EventTarget();
-  document.visibilityState = "visible";
+  const window = {};
   let timerId = 0, saved, layoutReady, requestError;
   const requests = [], notices = [], cleanups = [];
   window.setTimeout = window.setInterval = callback => { timers.set(++timerId, callback); return timerId; };
   window.clearTimeout = window.clearInterval = id => timers.delete(id);
   const context = vm.createContext({
-    module: { exports: {} }, console, TextEncoder, TextDecoder, document, window,
+    module: { exports: {} }, console, TextEncoder, TextDecoder, process: { env: {} }, window,
     require: name => {
       assert.equal(name, "obsidian", "release bundle only imports Obsidian");
       return {
         Component: class {}, Plugin: class {}, PluginSettingTab: class {}, Setting: class {}, TFile, TFolder,
-        Platform: { isMobileApp: true }, Notice: class { constructor(message) { notices.push(message); } },
+        Notice: class { constructor(message) { notices.push(message); } },
         requestUrl: async options => {
           requests.push(options);
           if (requestError) throw requestError;
@@ -51,10 +50,6 @@ function fixture(interceptRequest) {
   p.saveData = async data => { saved = JSON.parse(JSON.stringify(data)); };
   for (const method of ["addRibbonIcon", "addCommand", "addSettingTab", "registerMarkdownCodeBlockProcessor", "registerEvent"]) p[method] = () => {};
   p.register = cleanup => cleanups.push(cleanup);
-  p.registerDomEvent = (target, event, callback) => {
-    target.addEventListener(event, callback);
-    cleanups.push(() => target.removeEventListener(event, callback));
-  };
   p.app = {
     secretStorage: { getSecret: id => secrets.get(id) || null, setSecret: (id, key) => secrets.set(id, key) },
     metadataCache: { getFileCache: () => ({}) },
@@ -70,16 +65,9 @@ function fixture(interceptRequest) {
       adapter: { stat: async path => files.get(path) instanceof TFolder ? { type: "folder" } : null }
     }
   };
-  return { p, context, document, window, timers, secrets, requests, notices, text, cleanups,
+  return { p, context, timers, secrets, requests, notices, text, cleanups,
     get saved() { return saved; },
-    ready: () => layoutReady(), failRequests: () => { requestError = new Error("Fictional network loss"); },
-    flushResume: async () => {
-      const timer = p.foregroundRecoveryTimer;
-      const callback = timers.get(timer);
-      timers.delete(timer);
-      callback?.();
-      await Promise.resolve(); await Promise.resolve();
-    }
+    ready: () => layoutReady(), failRequests: () => { requestError = new Error("Fictional network loss"); }
   };
 }
 
@@ -164,36 +152,35 @@ async function verifyProviders() {
 
 async function run() {
   await verifyProviders();
-  assert.equal(manifest.isDesktopOnly, false, "Android and iOS can enable the plugin");
+  assert.equal(manifest.isDesktopOnly, true, "Obsidian Desktop is required by the packaged manifest");
   const f = fixture(), { p } = f;
-  assert.equal(vm.runInContext("typeof process + '/' + typeof Buffer", f.context), "undefined/undefined");
   await p.onload(); await f.ready();
   assert.equal(p.settings.enableGroq, false);
   assert.equal(p.settings.autoAnalyze, false);
   assert.equal(p.settings.folderScope, "all");
   assert.equal(Object.keys(p.records).length, 0, "the new scope default does not turn on startup analysis");
   const result = await p.analyzeAll({ silent: true });
-  assert.equal(result.fallback, 1, "Morning Pages fallback works offline without Node");
+  assert.equal(result.fallback, 1, "Morning Pages fallback works offline");
   const record = Object.values(p.records)[0];
   assert.equal(record.analysisSource, "morning-pages-fallback");
   assert.equal(record.confidence, "low");
-  assert(record.emotions.includes("joy"), "the bundled word lists find emotion cues on mobile");
+  assert(record.emotions.includes("joy"), "the bundled word lists find emotion cues");
   assert.equal(record.contentHash.length, 64);
-  assert.equal(p.settings.entryOutput, "monthly", "new mobile installations default to monthly history");
-  assert(f.text.get(`Mood History/Months/${record.date.slice(0, 7)}.md`).includes("Fictional"), "monthly output uses the mobile vault adapter");
+  assert.equal(p.settings.entryOutput, "monthly", "new installations default to monthly history");
+  assert(f.text.get(`Mood History/Months/${record.date.slice(0, 7)}.md`).includes("Fictional"), "monthly output uses the vault adapter");
   assert.equal(f.requests.length, 0);
 
-  assert.equal(p.setGroqKey(" fictional-mobile-key "), true);
-  assert.equal(p.apiKey(), "fictional-mobile-key");
+  assert.equal(p.setGroqKey(" fictional-saved-key "), true);
+  assert.equal(p.apiKey(), "fictional-saved-key");
   assert.equal(p.settings.enableGroq, false, "saving a key never opts in");
   assert.equal(f.requests.length, 0, "saving a key sends no request");
   await p.savePluginData();
-  assert(!JSON.stringify(f.saved).includes("fictional-mobile-key"), "key stays outside plugin data");
-  assert.equal(f.secrets.get("automatic-mood-history-groq"), "fictional-mobile-key");
+  assert(!JSON.stringify(f.saved).includes("fictional-saved-key"), "key stays outside plugin data");
+  assert.equal(f.secrets.get("automatic-mood-history-groq"), "fictional-saved-key");
   f.context.process = { env: { GROQ_API_KEY: " fictional-desktop-key ", UNRELATED_SECRET: "do-not-read" } };
   p.settings.apiKeyEnvironmentVariable = "UNRELATED_SECRET";
   assert.equal(p.apiKey(), "fictional-desktop-key", "desktop key keeps precedence and fixed name");
-  delete f.context.process;
+  f.context.process.env = {};
   const guard = p.analysisGuard();
   assert.equal(p.setGroqKey("fictional-replacement"), true);
   assert.throws(guard, error => error.code === "analysis_cancelled", "key rotation cancels stale work");
@@ -207,11 +194,11 @@ async function run() {
   assert.equal(p.apiKey(), "");
   assert.equal(p.setGroqKey("do-not-persist"), false);
   p.app.secretStorage = storage;
-  p.setGroqKey("fictional-mobile-key");
+  p.setGroqKey("fictional-saved-key");
   p.settings.enableGroq = true;
   assert.equal(await p.checkGroqConnection(), true);
   assert.equal(f.requests.length, 1);
-  assert.equal(f.requests[0].headers.Authorization, "Bearer fictional-mobile-key");
+  assert.equal(f.requests[0].headers.Authorization, "Bearer fictional-saved-key");
   assert(f.requests[0].body.includes("fictional connection-check sample"));
   f.failRequests();
   assert.equal(await p.checkGroqConnection(), false);
@@ -219,57 +206,10 @@ async function run() {
   assert.equal(p.runtime.lastGroqIssue.kind, "connection");
   assert(p.groqBlockedUntil > Date.now());
 
-  // Resume events only schedule opted-in automatic work and coalesce into one run.
-  let scans = 0;
-  const analyzeAll = p.analyzeAll.bind(p);
-  p.analyzeAll = async () => { scans++; };
-  f.window.dispatchEvent(new Event("focus"));
-  assert.equal(p.foregroundRecoveryTimer, undefined, "manual installs stay manual on resume");
-  p.settings.autoAnalyze = true;
-  p.clearGroqPause();
-  f.document.visibilityState = "hidden";
-  f.document.dispatchEvent(new Event("visibilitychange"));
-  await p.runAutomaticRecovery();
-  assert.equal(scans, 0, "mobile background does not start automatic analysis");
-  assert.throws(p.analysisGuard({ background: true }), error => error.code === "analysis_cancelled");
-  f.document.visibilityState = "visible";
-  f.document.dispatchEvent(new Event("visibilitychange"));
-  const first = p.foregroundRecoveryTimer;
-  f.window.dispatchEvent(new Event("focus")); f.window.dispatchEvent(new Event("online"));
-  assert(!f.timers.has(first), "repeated resume events cancel the previous timer");
-  await f.flushResume();
-  assert.equal(scans, 1);
-  p.lastAutomaticReconcileAt = Date.now();
-  f.document.visibilityState = "hidden";
-  f.document.dispatchEvent(new Event("visibilitychange"));
-  f.document.visibilityState = "visible";
-  f.document.dispatchEvent(new Event("visibilitychange"));
-  await f.flushResume();
-  assert.equal(scans, 2, "a real foreground return reconciles interrupted scans before the five-minute timer");
-  p.lastAutomaticReconcileAt = 0;
-  p.groqBlockedUntil = Date.now() + 60000;
-  f.text.set("Journal/Fictional.md", "I feel sad and anxious after a difficult day and a worrying conversation with my friend.");
-  let pausedScan;
-  p.analyzeAll = (...args) => { scans++; return (pausedScan = analyzeAll(...args)); };
-  f.window.dispatchEvent(new Event("online")); await f.flushResume();
-  await pausedScan;
-  assert.equal(scans, 3, "resume reconciles local changes during a provider pause");
-  assert.equal(f.requests.length, 2, "resume does not bypass provider backoff");
-  assert.equal(Object.values(p.records)[0].analysisSource, "morning-pages-fallback");
-  assert(Object.values(p.records)[0].emotions.includes("sadness"), "resume scores changed writing locally");
-  p.clearGroqPause();
-  f.window.dispatchEvent(new Event("focus"));
-  p.settings.autoAnalyze = false;
-  await f.flushResume();
-  assert.equal(scans, 3, "opting out while resume is queued prevents analysis");
-  p.settings.autoAnalyze = true;
-  f.window.dispatchEvent(new Event("focus"));
-  const pending = p.foregroundRecoveryTimer;
-  p.onunload(); for (const cleanup of f.cleanups) cleanup();
-  assert(!f.timers.has(pending), "unload clears the queued resume");
-  f.window.dispatchEvent(new Event("focus"));
-  assert.equal(f.timers.size, 0, "unload removes events and interval");
-  assert(!JSON.stringify(f.saved).includes("fictional-mobile-key"));
-  console.log("Mobile bundle, offline analysis, secret storage, desktop compatibility, network loss, resume/backoff/consent and unload passed");
+  p.onunload();
+  for (const cleanup of f.cleanups) cleanup();
+  assert.equal(f.timers.size, 0, "unload removes the recovery interval and startup timer");
+  assert(!JSON.stringify(f.saved).includes("fictional-saved-key"));
+  console.log("Desktop bundle, offline analysis, environment keys, secret storage and network backoff passed");
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

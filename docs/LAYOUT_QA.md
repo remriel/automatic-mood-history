@@ -4,7 +4,7 @@
 
 - Dashboard needs vertical scrolling only; no horizontally scrollable or clipped region.
 - Layout follows the note pane, including a narrow pane within a wide Obsidian window.
-- Trend retains every scored timestamp-group point and legible axes; tick density changes with pane width.
+- Trend preserves adaptive grouping, recorded outliers, missing-date gaps, and the Shared Detail and Full scale controls.
 - Daily history retains all records, score fields, summaries, emotions, analyzer/date-basis labels, and conflict-safe entry links.
 - Empty and insufficient-evidence states do not invent scores.
 - Existing history and user analysis preferences survive installation.

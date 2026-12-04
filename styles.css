@@ -112,10 +112,6 @@
   overflow-wrap: anywhere;
 }
 
-@media (pointer: coarse) {
-  .auto-mood-actions button { min-height: 44px; }
-}
-
 .auto-mood-actions button:hover {
   background: var(--amh-pink);
   transform: translate(1px, 1px);
@@ -199,6 +195,11 @@
 .auto-mood-chart {
   width: 100%;
   max-width: 100%;
+}
+
+.auto-mood-chart-range[hidden],
+.auto-mood-svg[hidden] {
+  display: none;
 }
 
 .auto-mood-chart-range {
@@ -480,7 +481,7 @@
 }
 
 /* Expand settings tab to fill available modal pane */
-body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings,
+.modal.mod-settings .vertical-tab-content.auto-mood-settings,
 .vertical-tab-content.auto-mood-settings,
 .auto-mood-settings {
   width: 100%;
@@ -568,13 +569,6 @@ body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings
 .auto-mood-settings input,
 .auto-mood-settings button {
   min-height: 44px;
-}
-
-@media (pointer: coarse) {
-  .auto-mood-settings input,
-  .auto-mood-settings textarea {
-    font-size: max(16px, 1rem);
-  }
 }
 
 @container auto-mood (max-width: 620px) {
@@ -693,19 +687,22 @@ body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings
 .auto-mood-chart-empty { color: var(--amh-text); font-weight: 700; }
 .auto-mood-chart-empty[hidden] { display: none; }
 
-/* Trend controls and the selected-day detail work in narrow panes and on touch. */
-.auto-mood-range-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
-.auto-mood-range-controls button {
+/* Trend controls and the selected-day detail work in narrow desktop panes. */
+.auto-mood-range-controls,
+.auto-mood-scale-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
+.auto-mood-range-controls button,
+.auto-mood-scale-controls button {
   min-height: 31px; height: auto; padding: 5px 8px; border: 2px solid var(--amh-frame);
   border-radius: 0; background: var(--amh-surface); color: var(--amh-text);
   font: inherit; font-size: .65rem; font-weight: 800; cursor: pointer;
 }
-@media (pointer: coarse) { .auto-mood-range-controls button { min-height: 44px; } }
-.auto-mood-range-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
-.auto-mood-range-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
-.auto-mood-svg .series-lane { fill: var(--amh-surface-alt); opacity: .55; }
+.auto-mood-range-controls button[aria-pressed="true"],
+.auto-mood-scale-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
+.auto-mood-range-controls button:focus-visible,
+.auto-mood-scale-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
+.auto-mood-svg .series-lane { fill: var(--amh-surface-alt); stroke: var(--amh-grid); opacity: .65; }
 .auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
-.auto-mood-svg .selected-point { pointer-events: none; }
+.auto-mood-svg .selected-point:not(.latest-actual) { pointer-events: none; }
 .auto-mood-explorer {
   margin-top: 12px;
   padding: 14px 16px;
@@ -883,15 +880,8 @@ body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings
 .auto-mood-custom-range :focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
 .auto-mood-range-error { flex-basis: 100%; margin: 0; }
 
-/* All dashboard buttons share the range controls' size; touch stays accessible. */
+/* All dashboard buttons share the range controls' size. */
 .auto-mood-actions button { min-height: 31px; padding: 5px 8px; font-size: .65rem; }
-@media (pointer: coarse) {
-  .auto-mood-actions button,
-  .auto-mood-chart-legend .auto-mood-series-toggle,
-  .auto-mood-range-controls button,
-  .auto-mood-custom-range button { min-height: 44px; }
-}
-
 .auto-mood-composition-legend { display: flex; flex-wrap: wrap; gap: 8px 14px; list-style: none; padding: 0; }
 .auto-mood-composition-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .auto-mood-composition-swatch { display: inline-block; width: 12px; height: 12px; flex: 0 0 12px; border: 1px solid var(--amh-frame); }

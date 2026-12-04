@@ -1,3 +1,9 @@
+# 3.0.0
+
+- Require Obsidian Desktop and remove the mobile lifecycle, styling, and verification code.
+- Default every trend range to a shared detail scale with taller plots, an optional fixed 1–10 axis, and actual scores marked at their recorded dates.
+- Constrain rolling statistics to the selected dates while preserving stored history and scoring.
+
 # 2.3.0
 
 ## 2.4.1

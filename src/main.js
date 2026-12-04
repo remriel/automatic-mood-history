@@ -2,7 +2,6 @@ const { PROVIDERS, providerRequest, providerResponse } = require("./providers");
 const {
   Component,
   Notice,
-  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -15,7 +14,7 @@ const {
 
 const {
   ANALYSIS_SCHEMA,
-  trendBuckets, trendDefaults, trendPeriod, trendTime, trendDate, TREND_DAY,
+  trendBuckets, trendDefaults, trendDomain, trendPeriod, trendTime, trendDate, TREND_DAY,
   SCORE_FIELDS,
   SCORE_MAX,
   buildEntryMarkdown,
@@ -265,7 +264,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         console.error("Automatic Mood History could not prepare its history files", error);
         new Notice(`Automatic Mood History loaded, but could not prepare its history files: ${error.message}`, 9000);
       }
-      this.registerForegroundRecovery();
       if (this.settings.analyzeOnStartup || this.settings.autoAnalyze) {
         const startupTimer = window.setTimeout(() => {
           if (this.unloaded) return;
@@ -281,7 +279,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   onunload() {
     this.unloaded = true;
     this.analysisEpoch = (this.analysisEpoch || 0) + 1;
-    if (this.foregroundRecoveryTimer) window.clearTimeout(this.foregroundRecoveryTimer);
     for (const timer of this.debounceTimers?.values() || []) window.clearTimeout(timer);
     this.debounceTimers?.clear();
     this.disposeDashboard();
@@ -560,35 +557,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       ].filter(Boolean));
       for (const date of affectedDates) this.scheduleDate(date);
     }));
-  }
-
-  isMobileBackground() {
-    return Boolean(Platform?.isMobileApp && typeof document !== "undefined" && document.visibilityState === "hidden");
-  }
-
-  registerForegroundRecovery() {
-    if (this.unloaded || typeof document === "undefined") return;
-    let wasHidden = document.visibilityState === "hidden";
-    const resume = () => {
-      if (this.unloaded) return;
-      if (document.visibilityState === "hidden") { wasHidden = true; return; }
-      // An interrupted background scan may have cancelled before it could
-      // record pending dates. Reconcile sources on a real foreground return.
-      if (wasHidden) { this.lastAutomaticReconcileAt = 0; wasHidden = false; }
-      this.runtime.apiKeyDetected = Boolean(this.apiKey());
-      this.refreshRenderers();
-      if (!this.settings.autoAnalyze) return;
-      if (this.foregroundRecoveryTimer) window.clearTimeout(this.foregroundRecoveryTimer);
-      // Mobile timers stop while suspended. Coalesce resume/online/focus events
-      // and let the existing recovery policy enforce backoff and consent.
-      this.foregroundRecoveryTimer = window.setTimeout(() => {
-        this.foregroundRecoveryTimer = null;
-        void this.runAutomaticRecovery();
-      }, 1800);
-    };
-    this.registerDomEvent(document, "visibilitychange", resume);
-    this.registerDomEvent(window, "focus", resume);
-    this.registerDomEvent(window, "online", resume);
   }
 
   get outputFolder() {
@@ -1099,7 +1067,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const epoch = this.analysisEpoch || 0;
     return () => {
       if (this.unloaded || this.storageReadFailed || this.settingsValidationError || this.settingsSaveFailed || (this.analysisEpoch || 0) !== epoch || signature() !== initial ||
-        options.background && (this.isMobileBackground() || !this.settings.autoAnalyze && !(options.startup && this.settings.analyzeOnStartup))) this.cancelAnalysis();
+        options.background && !this.settings.autoAnalyze && !(options.startup && this.settings.analyzeOnStartup)) this.cancelAnalysis();
     };
   }
 
@@ -1205,7 +1173,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     try {
       response = await requestUrl(providerRequest(id, this.apiKey(), payload));
     } catch {
-      // A phone losing connectivity is a transport failure, not malformed JSON.
+      // Network failures use connection backoff.
       const error = new Error(`${this.provider.name} could not be reached.`);
       error.code = "connection";
       throw error;
@@ -1484,7 +1452,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   async runAutomaticRecovery() {
-    if (this.unloaded || this.isMobileBackground() || !this.settings.autoAnalyze || this.activeScan || this.checkingGroq || this.automaticRecoveryRunning) return;
+    if (this.unloaded || !this.settings.autoAnalyze || this.activeScan || this.checkingGroq || this.automaticRecoveryRunning) return;
     this.automaticRecoveryRunning = true;
     try {
       if (Object.entries(this.runtime.pendingWrites || {}).some(([key]) => !this.runtime.pendingDates?.[key] || Date.parse(this.runtime.pendingDates[key].retryAt) <= Date.now())) await this.recoverPendingWrites({ background: true });
@@ -2262,7 +2230,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         mark.style.display = hidden.has(mark.getAttribute("data-series")) ? "none" : "";
       }
       const visibleLabels = view.series.filter(([, property]) => !hidden.has(property)).map(([label]) => label);
-      view.empty.hidden = visibleLabels.length > 0;
+      const emptyMessage = visibleLabels.length ? view.noScoreMessage : "All lines are hidden. Select a series to show it.";
+      view.empty.setText(emptyMessage || "");
+      view.empty.hidden = !emptyMessage;
       svg.setAttribute("aria-label", `${view.description}. Visible series: ${visibleLabels.join(", ") || "none"}.`);
       const signature = visibleLabels.join(",");
       if (view.redraw && view.signature !== signature) {
@@ -2295,20 +2265,22 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const smoothing = choice("Rolling average", [["auto","Automatic"],["0","Off"],["7","7 days"],["30","30 days"]]);
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])]);
     section.createEl("p", { text: "Analyzers and models can score the same writing differently. Legacy 1–5 scores are mapped to 1–10 for display. Filter by scoring method to compare like with like." });
-    let bounds, filtered, shown, buckets, unit, rolling, insufficient, excluded;
+    let bounds, shown, buckets, unit, rolling, insufficient, excluded, latest;
     const refresh = () => {
       bounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
       const span = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
       const defaults = trendDefaults(rangeState.custom ? span : rangeState.days ?? 14);
       unit = aggregation.value === "auto" ? defaults.unit : aggregation.value;
       rolling = smoothing.value === "auto" ? defaults.rolling : Number(smoothing.value);
-      filtered = source.value ? records.filter(record => method(record) === source.value) : records;
+      const filtered = source.value ? records.filter(record => method(record) === source.value) : records;
       const inside = record => record.date >= bounds.start && record.date <= bounds.end;
       shown = filtered.filter(inside);
+      const latestEligible = filtered[filtered.length - 1];
+      latest = latestEligible && inside(latestEligible) ? latestEligible : null;
       const unscoredDates = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).map(record => record.date);
       insufficient = unscoredDates.length;
       excluded = records.filter(inside).length - shown.length;
-      buckets = trendBuckets(filtered, bounds, unit, rolling);
+      buckets = trendBuckets(shown, bounds, unit, rolling);
       updateSummaryCards(shown, { ...bounds, unit, unscoredDates });
     };
     refresh();
@@ -2363,6 +2335,13 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       ["Connection", "connectionScore", "var(--amh-series-connection)"],
       ["Intensity", "intensityScore", "var(--amh-series-intensity)"]
     ];
+    const scaleControls = section.createDiv({ cls: "auto-mood-scale-controls", attr: { role: "group", "aria-label": "Trend score scale" } });
+    const scaleButtons = [[false, "Shared Detail"], [true, "Full scale (1–10)"]].map(([fullScale, text]) => {
+      const button = scaleControls.createEl("button", { text, attr: { type: "button" } });
+      button.addEventListener("click", () => { rangeState.fullScale = fullScale; redraw(); });
+      return { button, fullScale };
+    });
+    const scaleDescription = section.createEl("p", { cls: "auto-mood-chart-range" });
     const legend = section.createEl("ul", { cls: "auto-mood-chart-legend", attr: { "aria-label": "Chart series" } });
     for (const [label, , color] of series) {
       const item = legend.createEl("li");
@@ -2377,7 +2356,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     svg.setAttribute("width", "100%");
     svg.setAttribute("height", "260");
     svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Mood, energy, connection, and intensity scores by date on a one-to-ten display scale");
+    svg.setAttribute("aria-label", "Mood, energy, connection, and intensity scores by date");
     svg.classList.add("auto-mood-svg");
     chart.appendChild(svg);
     this.installChartSeriesControls(svg, legend, series);
@@ -2472,7 +2451,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       previousWidth = width;
       syncPickerOptions();
       const days = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
-      rangeText.setText(days + "-day window · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing. Grouped by " + unit + ". " + (unit === "day" ? "" : "Shading shows the middle 50% of scores. ") + (rolling ? "Dashed line: trailing " + rolling + "-calendar-day mean through the last scored day in each period." : ""));
+      rangeText.setText(days + "-day window · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing. Grouped by " + unit + ". " + (unit === "day" ? "" : "Shading shows the middle 50% of scores. Small dots show recorded extremes. ") + (rolling ? "Dashed line: trailing " + rolling + "-calendar-day mean within this window through the last scored day in each period." : ""));
       if (shown.length) updateReadout();
       else {
         readout.empty();
@@ -2482,15 +2461,35 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       const hidden = new Set(this.settings.hiddenChartSeries || []);
       const active = series.filter(([, property]) => !hidden.has(property));
-      const rowHeight = 132;
-      const height = Math.max(1, active.length) * rowHeight + 34;
+      const fullScale = Boolean(rangeState.fullScale);
+      const activeFields = active.map(([, property]) => property);
+      const [min, max] = trendDomain(buckets, activeFields, latest, fullScale);
+      const hasScores = activeFields.some(property => buckets.some(bucket => bucket.metrics[property]));
+      for (const scale of scaleButtons) {
+        scale.button.setAttribute("aria-pressed", String(fullScale === scale.fullScale));
+      }
+      const latestVisible = latest && activeFields.some(property => Number.isFinite(latest[property]));
+      const scaleText = hasScores ? `Score out of ${SCORE_MAX} · Shared axis ${min}–${max}` : "";
+      scaleDescription.setText(scaleText + (latestVisible ? ` · Ring: latest actual (${latest.date})` : ""));
+      scaleDescription.hidden = !hasScores;
+      chartView.noScoreMessage = hasScores ? "" : shown.length ? "No scores for the visible metrics in this range." : "No scored days in this range.";
+      if (hasScores) svg.removeAttribute("hidden");
+      else svg.setAttribute("hidden", "");
+      chartView.description = "Mood, energy, connection, and intensity scores by date" + (scaleText ? ". " + scaleDescription.textContent : "");
+      svg.replaceChildren();
+      if (!hasScores) {
+        this.updateChartSeriesVisibility();
+        return;
+      }
+      const plotHeight = 220;
+      const rowHeight = plotHeight + 52;
+      const height = active.length * rowHeight + 24;
       const left = 32;
       const right = 14;
       const top = 25;
       const plotWidth = Math.max(1, width - left - right);
       svg.setAttribute("height", String(height));
       svg.style.height = `${height}px`;
-      svg.replaceChildren();
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
       const make = (name, attributes, text, target = svg) => {
         const node = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -2504,20 +2503,21 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const x = time => left + (span ? (time - start) * plotWidth / span : plotWidth / 2);
       const selectedX = shown[selected] && x(trendTime(shown[selected].date));
       active.forEach((_, row) => {
-        if (row % 2 === 0) make("rect", { x: 0, y: row * rowHeight, width, height: rowHeight, class: "series-lane", "aria-hidden": "true" });
+        make("rect", { x: 4, y: row * rowHeight + 4, width: Math.max(0, width - 8), height: rowHeight - 8, rx: 5, class: "series-lane", "aria-hidden": "true" });
       });
       if (shown[selected]) make("line", { x1: selectedX, y1: top, x2: selectedX, y2: height - 36, class: "selection-guide", "aria-hidden": "true" });
       active.forEach(([label, property, color], row) => {
         const rowTop = row * rowHeight;
-        const y = score => rowTop + top + (SCORE_MAX - score) * 88 / (SCORE_MAX - 1);
+        const y = score => rowTop + top + (max - score) * plotHeight / (max - min);
         make("text", { x: left, y: rowTop + 16, class: "series-heading" }, label.toUpperCase());
         const selectedScore = shown[selected]?.[property];
         make("text", { x: width - right, y: rowTop + 16, class: "selected-score", "text-anchor": "end", fill: color }, Number.isFinite(selectedScore) ? `${selectedScore}/${SCORE_MAX}` : "—");
-        for (const score of [1, 3, 5, 7, SCORE_MAX]) {
+        for (let score = min; score <= max; score++) {
           make("line", { x1: left, y1: y(score), x2: width - right, y2: y(score), class: "grid", "data-grid": property, "data-score": score });
           make("text", { x: 12, y: y(score) + 4, class: "axis-label" }, String(score));
         }
         let path = "", smooth = "", band = "", previousEnd;
+        const extremePoints = [];
         const markers = buckets.length <= plotWidth / 9;
         for (const bucket of buckets) {
           const metric = bucket.metrics[property];
@@ -2531,19 +2531,30 @@ class AutomaticMoodHistoryPlugin extends Plugin {
           if (!connected && !markers) path += "h0.2";
           if (rolling) smooth += command + center + "," + y(metric.rolling) + (connected ? "" : "h0.2");
           if (unit !== "day" && metric.count > 1) {
+            extremePoints.push(...metric.extremes);
             const a = x(bucket.start), b = x(bucket.end);
             band += "M" + a + "," + y(metric.low) + "H" + b + "V" + y(metric.high) + "H" + a + "Z";
           }
           if (markers) {
-            const point = make("circle", { cx: center, cy: y(metric.mean), r: 2.5, fill: color, class: "data-point", "data-series": property });
+            const point = make("circle", { cx: center, cy: y(metric.mean), r: 2.5, fill: color, class: "data-point", opacity: .65, "data-series": property });
             make("title", {}, (unit === "day" ? trendDate(bucket.start) + ": " : trendDate(bucket.start) + " to " + trendDate(bucket.end) + " · ") + label + " " + Number(metric.mean.toFixed(1)) + "/10 · " + metric.count + "/" + ((bucket.end-bucket.start)/TREND_DAY+1) + " days", point);
           }
         }
-        if (band) make("path", { d: band, fill: color, opacity: .2, "data-series": property });
-        make("path", { d: path, fill: "none", stroke: color, "stroke-width": rolling ? 1 : 1.4, opacity: rolling ? .65 : 1, "stroke-linecap": "round", class: "series", "data-series": property });
-        if (rolling) make("path", { d: smooth, fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "5 3", "data-series": property });
-        if (Number.isFinite(selectedScore)) {
-          make("circle", { cx: selectedX, cy: y(selectedScore), r: 6, fill: color, stroke: "var(--amh-surface)", "stroke-width": 2.5, class: "selected-point", "aria-hidden": "true" });
+        if (band) make("path", { d: band, fill: color, opacity: .09, "data-series": property, "pointer-events": "none" });
+        make("path", { d: path, fill: "none", stroke: color, "stroke-width": rolling ? 1 : 1.4, opacity: rolling ? .65 : 1, "stroke-linecap": "round", class: "series", "data-series": property, "pointer-events": "none" });
+        if (rolling) make("path", { d: smooth, fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": "5 3", "data-series": property, "pointer-events": "none" });
+        for (const { time, value } of extremePoints) {
+          const dot = make("circle", { cx: x(time), cy: y(value), r: 2, fill: color, opacity: .65, class: "trend-extreme" });
+          make("title", {}, `Recorded ${label} ${value}/${SCORE_MAX} · ${trendDate(time)}`, dot);
+        }
+        const latestScore = latest?.[property];
+        const latestSelected = Number.isFinite(latestScore) && latest === shown[selected];
+        if (Number.isFinite(selectedScore) && !latestSelected) {
+          make("circle", { cx: selectedX, cy: y(selectedScore), r: 4, fill: color, stroke: "var(--amh-surface)", "stroke-width": 1.5, class: "selected-point", "aria-hidden": "true" });
+        }
+        if (Number.isFinite(latestScore)) {
+          const ring = make("circle", { cx: x(trendTime(latest.date)), cy: y(latestScore), r: 5, fill: "var(--amh-surface)", stroke: color, "stroke-width": 2, class: latestSelected ? "latest-actual selected-point" : "latest-actual" });
+          make("title", {}, `Latest actual ${label} ${latestScore}/${SCORE_MAX} · ${latest.date}`, ring);
         }
       });
       for (const date of new Set([bounds.start, bounds.end])) {
@@ -2822,7 +2833,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     containerEl.classList.add("auto-mood-settings");
     containerEl.createEl("h2", { text: "Automatic Mood History" });
     containerEl.createEl("p", {
-      text: "Markdown notes use detected filename dates, or their creation date when undated. Choose which folders to analyze. New setups scan all eligible notes except in excluded folders. Local analysis works offline on desktop, Android and iPhone. Cloud analysis is optional."
+      text: "Markdown notes use detected filename dates, or their creation date when undated. Choose which folders to analyze. New setups scan all eligible notes except in excluded folders. Local analysis works offline in Obsidian Desktop. Cloud analysis is optional."
     });
     new Setting(containerEl)
       .setName("Default dashboard range")
@@ -2906,7 +2917,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
         }
       }));
     if (typeof this.plugin.app?.secretStorage?.setSecret !== "function") {
-      keySetting.setDesc(`Update to Obsidian 1.11.4 or newer to save a ${provider.name} key on Android or iPhone. Local analysis works without a key. Desktop can also use ${provider.env}.`);
+      keySetting.setDesc(`Update to Obsidian 1.11.4 or newer to save a ${provider.name} key in Obsidian. Local analysis works without a key. You can also set ${provider.env}.`);
     }
     new Setting(containerEl)
       .setName(`Enable ${provider.name} analysis`)
@@ -2969,7 +2980,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     });
     new Setting(containerEl)
       .setName("Analyze note changes automatically")
-      .setDesc("Reanalyze the note's detected-date group after any included note changes. On phones, analysis resumes while Obsidian is open; Android and iOS may suspend it in the background.")
+      .setDesc("Reanalyze the note's detected-date group after any included note changes.")
       .addToggle((toggle) => toggle
         .setValue(this.plugin.settings.autoAnalyze)
         .onChange(async (value) => {

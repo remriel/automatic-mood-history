@@ -1,10 +1,10 @@
 {
   "id": "automatic-mood-history",
   "name": "Automatic Mood History",
-  "version": "2.4.1",
+  "version": "3.0.0",
   "minAppVersion": "1.5.0",
-  "description": "Track mood, energy and emotions from dated notes on desktop, Android and iPhone, with offline scoring and optional cloud analysis.",
+  "description": "Track mood, energy and emotions from dated notes in Obsidian Desktop, with offline scoring and optional cloud analysis.",
   "author": "remriel",
   "authorUrl": "https://github.com/remriel",
-  "isDesktopOnly": false
+  "isDesktopOnly": true
 }

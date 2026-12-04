@@ -32,11 +32,34 @@ const composition = () => byClass("auto-mood-composition-chart")[0];
 const marks = () => composition().walk().filter(el => el.tagName === "rect");
 const active = () => nodes().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
 const activeIn = element => element.walk().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
+const axisByMetric = () => Object.fromEntries(["moodScore", "energyScore", "connectionScore", "intensityScore"]
+  .map(property => [property, byClass("grid").filter(line => line.getAttribute("data-grid") === property)
+    .map(line => Number(line.getAttribute("data-score")))])
+  .filter(([, ticks]) => ticks.length));
+const boundsFor = property => { const ticks = axisByMetric()[property]; return [ticks[0], ticks.at(-1)]; };
+const assertSharedScale = () => {
+  const ticks = Object.values(axisByMetric());
+  assert(ticks.length > 0);
+  for (const axis of ticks) assert.deepEqual(axis, ticks[0]);
+};
+const fullScaleButton = () => nodes().find(el => el.tagName === "button" && el.textContent.startsWith("Full scale"));
+assert.equal(button("Shared Detail").getAttribute("aria-pressed"), "true");
 assert.deepEqual(active(), ["14 days"]);
 for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["All", 0]]) {
   click(label);
   const visible = Object.values(plugin.records).filter(record => !span || record.date >= dateAt(span - 1));
   assert.deepEqual(active(), [label], `${label} is selected`);
+  assertSharedScale();
+  const detailAxes = axisByMetric();
+  const storedScores = JSON.stringify(plugin.records);
+  fullScaleButton().trigger("click");
+  assert.equal(fullScaleButton().getAttribute("aria-pressed"), "true");
+  assertSharedScale();
+  assert.deepEqual(boundsFor("moodScore"), [1, 10]);
+  button("Shared Detail").trigger("click");
+  assert.deepEqual(axisByMetric(), detailAxes);
+  assert.equal(JSON.stringify(plugin.records), storedScores);
+
   assert.equal(Number(cards()[0]), visible.length, `${label} updates the scored-days card`);
   assert.equal(Number(cards()[1]), Number((visible.reduce((sum, record) => sum + displayScores(record).moodScore, 0) / visible.length).toFixed(1)), `${label} updates averages`);
   assert.equal(chart().length, new Set(visible.map(record => require("../src/sentiment-core").trendPeriod(Date.parse(record.date), require("../src/sentiment-core").trendDefaults(span).unit)[0])).size, `${label} updates the trend chart`);
@@ -153,3 +176,63 @@ const plot = byClass("auto-mood-svg")[0];
 plot.getBoundingClientRect = () => ({ left: 100, width: 640 });
 plot.events.click[0]({ clientX: 726 });
 assert(byClass("auto-mood-readout-date")[0].textContent.includes(dateAt(0)), "click maps from viewport coordinates to requested calendar bounds");
+
+// Keep the detail scale stable across the explorer and include only visible, in-range scores.
+const scoreRecords = [
+  ["2040-01-01", 1, 1], ["2040-01-02", 5, 10], ["2040-01-03", 5, 10],
+  ["2040-01-04", 9, 10], ["2040-01-05", 5, 10], ["2040-01-06", 5, 10],
+  ["2040-01-07", 5, 10], ["2040-01-08", 5, 10], ["2040-01-09", 10, 10]
+];
+plugin.partitionHistory = records => ({ current: records, previous: [], legacy: [] });
+plugin.records = Object.fromEntries(scoreRecords.map(([date, moodScore, energyScore]) => [date, {
+  date, moodScore, energyScore, scoreScale: 10, status: "complete", dateBasis: "detected-note-date",
+  analysisSource: "local", emotions: ["joy"]
+}]));
+plugin.settings.hiddenChartSeries = ["energyScore", "connectionScore", "intensityScore"];
+plugin.refreshRenderers();
+const setCustom = (start, end) => {
+  click("Custom");
+  input("Start date").value = start;
+  input("End date").value = end;
+  byClass("auto-mood-custom-range")[0].trigger("submit");
+};
+setCustom("2040-01-02", "2040-01-08");
+choose("Group by", "month");
+choose("Rolling average", "7");
+assert.deepEqual(boundsFor("moodScore"), [4, 10], "the preceding score of one stays out of all bucket marks");
+assert.equal(byClass("latest-actual").length, 0, "the latest record is outside the custom range");
+assert(byClass("trend-extreme").some(dot => dot.textContent.includes("Mood 9/10") && dot.textContent.includes("2040-01-04")));
+const aggregatedAxis = axisByMetric();
+choose("Recorded date", "2");
+assert.deepEqual(axisByMetric(), aggregatedAxis, "exploring an in-range outlier leaves the axis stable");
+setCustom("2040-01-05", "2040-01-08");
+assert.deepEqual(boundsFor("moodScore"), [4, 6], "flat scores have useful headroom");
+assert.equal(byClass("trend-extreme").length, 0);
+plugin.settings.hiddenChartSeries = ["connectionScore", "intensityScore"];
+plugin.updateChartSeriesVisibility();
+assertSharedScale();
+assert.deepEqual(boundsFor("moodScore"), [4, 10], "the visible energy scores widen both panels");
+plugin.settings.hiddenChartSeries = ["energyScore", "connectionScore", "intensityScore"];
+plugin.updateChartSeriesVisibility();
+assert.deepEqual(boundsFor("moodScore"), [4, 6]);
+setCustom("2040-01-05", "2040-01-09");
+assert.deepEqual(boundsFor("moodScore"), [4, 10]);
+const ring = byClass("latest-actual")[0];
+assert(ring.textContent.includes("Mood 10/10") && ring.textContent.includes("2040-01-09"));
+assert.equal(ring.getAttribute("cx"), byClass("date-label").at(-1).getAttribute("x"), "the latest ring is at the actual end date");
+choose("Recorded date", "0");
+assert.equal(byClass("latest-actual")[0].textContent, ring.textContent, "the ring stays on the latest record while another day is explored");
+setCustom("2040-01-05", "2040-01-05");
+assert.deepEqual(boundsFor("moodScore"), [4, 6], "the single-point custom range stays visible");
+assert.equal(chart().length, 1);
+setCustom("2040-01-10", "2040-01-11");
+assert.equal(byClass("auto-mood-svg")[0].getAttribute("hidden"), "");
+assert(byClass("auto-mood-chart-empty").some(element => !element.hidden && element.textContent === "No scored days in this range."));
+setCustom("2040-01-05", "2040-01-06");
+plugin.settings.hiddenChartSeries = ["moodScore", "energyScore", "intensityScore"];
+plugin.updateChartSeriesVisibility();
+assert(byClass("auto-mood-chart-empty").some(element => !element.hidden && element.textContent === "No scores for the visible metrics in this range."));
+plugin.settings.hiddenChartSeries.push("connectionScore");
+plugin.updateChartSeriesVisibility();
+assert(byClass("auto-mood-chart-empty").some(element => !element.hidden && element.textContent.includes("All lines are hidden")));
+console.log("PASS shared detail, full scale, stable axes, hidden series, extrema, latest date and empty states");
