@@ -1,3 +1,7 @@
+# Date range navigation
+
+The Trend dropdown and full-period arrows passed functional and browser layout tests. The 3.2.3 release also includes optional year–month–day parsing for ambiguous filenames.
+
 # Settings overhaul, 3.2.0
 
 Grouped existing controls by task, exposed analysis limits, added opening chart preferences and visibility controls, and added connection testing and monthly recovery actions. Browser coverage checks navigation, preference application, and narrow desktop layouts.

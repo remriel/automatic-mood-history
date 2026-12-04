@@ -2294,10 +2294,15 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     section.createEl("h3", { text: "TREND" });
     const rangeText = section.createEl("p", { cls: "auto-mood-chart-range" });
     const rangeControls = section.createDiv({ cls: "auto-mood-range-controls", attr: { role: "group", "aria-label": "Trend time window" } });
-    const windows = DASHBOARD_RANGES;
     if (!observed.length) { updateSummaryCards([]); return; }
     const first = observed[0].date, end = observed[observed.length - 1].date;
-    const windowBounds = days => ({ start: days ? trendDate(Math.max(trendTime("0000-01-01"), trendTime(end) - (days - 1) * TREND_DAY)) : first, end });
+    const maxOffset = days => days ? Math.floor((trendTime(end) - trendTime(first)) / (days * TREND_DAY)) : 0;
+    const windowBounds = days => {
+      if (!days) return { start: first, end };
+      const offset = Math.min(rangeState.offset ?? 0, maxOffset(days));
+      const windowEnd = trendTime(end) - offset * days * TREND_DAY;
+      return { start: trendDate(Math.max(trendTime("0000-01-01"), windowEnd - (days - 1) * TREND_DAY)), end: trendDate(windowEnd) };
+    };
     const method = record => [record.analysisSource || "Unknown analyzer", record.model, "1–" + (record.originalScale || record.scoreScale || SCORE_MAX)].filter(Boolean).join(" · ");
     const options = section.createDiv({ cls: "auto-mood-trend-options" });
     const choice = (name, choices) => {
@@ -2335,22 +2340,35 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     refresh();
     let selected = shown.length - 1;
     let redraw = () => {};
-    const rangeButtons = windows.map(([label, days]) => {
-      const button = rangeControls.createEl("button", { text: label, attr: { type: "button", "aria-pressed": String(!rangeState.custom && days === (rangeState.days ?? 14)) } });
+    const rangeLabel = rangeControls.createEl("label", { text: "Date range" });
+    const rangeSelect = rangeLabel.createEl("select", { cls: "dropdown", attr: { "aria-label": "Date range" } });
+    for (const [label, value] of [...DASHBOARD_RANGES, ["Custom", "custom"]]) {
+      rangeSelect.createEl("option", { text: label, attr: { value } });
+    }
+    rangeSelect.value = String(rangeState.custom ? "custom" : rangeState.days ?? 14);
+    const navigation = rangeControls.createDiv({ cls: "auto-mood-range-navigation" });
+    const previous = navigation.createEl("button", { text: "←", attr: { type: "button", "aria-label": "Previous period", title: "Previous period" } });
+    const next = navigation.createEl("button", { text: "→", attr: { type: "button", "aria-label": "Next period", title: "Next period" } });
+    const syncNavigation = () => {
+      const limit = maxOffset(rangeState.days ?? 14);
+      const offset = Math.min(rangeState.offset ?? 0, limit);
+      previous.disabled = rangeSelect.value === "custom" || offset >= limit;
+      next.disabled = rangeSelect.value === "custom" || offset === 0;
+    };
+    const updateWindow = () => {
+      refresh();
+      selected = shown.length - 1;
+      syncNavigation();
+      redraw();
+    };
+    for (const [button, direction] of [[previous, 1], [next, -1]]) {
       button.addEventListener("click", () => {
-        rangeState.days = days;
-        delete rangeState.custom;
-        this.rememberDashboardRange(rangeState);
-        customForm.hidden = true;
-        customButton.setAttribute("aria-pressed", "false");
-        refresh();
-        selected = shown.length - 1;
-        for (const control of rangeButtons) control.button.setAttribute("aria-pressed", String(control.days === days));
-        redraw();
+        if (button.disabled) return;
+        rangeState.offset = Math.min(rangeState.offset ?? 0, maxOffset(rangeState.days ?? 14)) + direction;
+        updateWindow();
       });
-      return { button, days };
-    });
-    const customButton = rangeControls.createEl("button", { text: "Custom", attr: { type: "button", "aria-pressed": String(Boolean(rangeState.custom)) } });
+    }
+    syncNavigation();
     const customForm = section.createEl("form", { cls: "auto-mood-custom-range" });
     customForm.hidden = !rangeState.custom;
     const inputDate = (text, value) => {
@@ -2361,7 +2379,19 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const endDate = inputDate("End date", rangeState.custom?.end || end);
     customForm.createEl("button", { text: "Apply range", attr: { type: "submit" } });
     const rangeError = customForm.createEl("p", { cls: "auto-mood-range-error", attr: { role: "status", "aria-live": "polite" } });
-    customButton.addEventListener("click", () => { customForm.hidden = false; startDate.focus(); });
+    rangeSelect.addEventListener("change", () => {
+      customForm.hidden = rangeSelect.value !== "custom";
+      if (!customForm.hidden) {
+        syncNavigation();
+        return;
+      }
+      rangeError.setText("");
+      rangeState.days = Number(rangeSelect.value);
+      rangeState.offset = 0;
+      delete rangeState.custom;
+      this.rememberDashboardRange(rangeState);
+      updateWindow();
+    });
     customForm.addEventListener("submit", event => {
       event.preventDefault();
       if (!validDate(startDate.value) || !validDate(endDate.value) || startDate.value > endDate.value) {
@@ -2370,13 +2400,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       rangeError.setText("");
       rangeState.custom = { start: startDate.value, end: endDate.value };
+      rangeState.offset = 0;
       this.rememberDashboardRange(rangeState);
-      refresh();
-      selected = shown.length - 1;
-
-      for (const control of rangeButtons) control.button.setAttribute("aria-pressed", "false");
-      customButton.setAttribute("aria-pressed", "true");
-      redraw();
+      updateWindow();
     });
     const series = [
       ["Mood", "moodScore", "var(--amh-series-mood)"],

@@ -59,7 +59,7 @@ async function inspectLayout(page, label) {
         await expandMonths(page);
         await inspectLayout(page, `${theme} ${width}px pane inside a 1600px window`);
         assert.strictEqual(await page.locator(".auto-mood-day").count(), 32, "all days remain available");
-        await page.getByRole("button", { name: "All", exact: true }).click();
+        await page.getByRole("combobox", { name: "Date range" }).selectOption("0");
         const pointCounts = await page.evaluate(() => ({ expected: Object.values(fixture.plugin.records).filter(r => r.dateBasis === 'detected-note-date' && r.status === 'complete').length * 4, actual: document.querySelectorAll('.auto-mood-svg .data-point').length }));
         assert(pointCounts.actual > 0 && pointCounts.actual < pointCounts.expected, "monthly aggregation reduces chart marks");
         const graph = await page.locator(".auto-mood-svg").evaluate(svg => ({ width: svg.viewBox.baseVal.width, cssWidth: svg.clientWidth, labels: svg.querySelectorAll(".date-label").length }));
@@ -83,7 +83,9 @@ async function inspectLayout(page, label) {
       records[1].energyScore = 10;
       records[2].intensityScore = null;
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
-      [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === 'All').click();
+      const range = document.querySelector('select[aria-label="Date range"]');
+      range.value = '0';
+      range.dispatchEvent(new Event('change'));
       const group = document.querySelector('[aria-label="Group by"]'); group.value = 'day'; group.dispatchEvent(new Event('change'));
       const svg = document.querySelector('.auto-mood-svg');
       const marks = [...svg.querySelectorAll('circle[data-series="intensityScore"]')];
@@ -117,7 +119,9 @@ async function inspectLayout(page, label) {
       records[0].confidenceReason = "No content was provided for analysis, so the emotional state cannot be determined.";
       fixture.plugin.records = fixture.plugin.validateRecords(fixture.plugin.records);
       fixture.plugin.renderDashboard(document.getElementById("dashboard"));
-      [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === '14 days').click();
+      const range = document.querySelector('select[aria-label="Date range"]');
+      range.value = '14';
+      range.dispatchEvent(new Event('change'));
       const group = document.querySelector('[aria-label="Group by"]');
       group.value = 'day';
       group.dispatchEvent(new Event('change'));
@@ -172,20 +176,30 @@ async function inspectLayout(page, label) {
     await page.getByLabel('Group by', { exact: true }).selectOption('day');
     const chartDates = () => page.locator('.auto-mood-svg circle[data-series="moodScore"]').evaluateAll(nodes => nodes.map(node => node.querySelector('title').textContent.slice(0, 10)));
     const cardValues = () => page.locator('.auto-mood-card-value').allTextContents();
-    await page.getByRole('button', { name: '14 days', exact: true }).click();
-    assert.equal(await page.getByRole('button', { name: '14 days', exact: true }).getAttribute('aria-pressed'), 'true', '14 days is selected');
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('14');
+    assert.equal(await page.getByRole('combobox', { name: 'Date range' }).inputValue(), '14', '14 days is selected');
     assert.deepStrictEqual(await chartDates(), windowDates['14 days'], 'default includes the 14-day boundary');
     assert.deepStrictEqual(await cardValues(), windowCards['14 days'], 'default summary reflects the 14-day window');
     for (const label of ['7 days', '14 days', '30 days', '60 days', '90 days', '180 days', '1 year', 'All']) {
-      await page.getByRole('button', { name: label, exact: true }).click();
-      assert.equal(await page.getByRole('button', { name: label, exact: true }).getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.locator('.auto-mood-range-controls button[aria-pressed="true"]').count(), 1, 'only the selected window is pressed');
+      const range = page.getByRole('combobox', { name: 'Date range' });
+      await range.selectOption({ label });
+      assert.equal(await range.locator('option:checked').textContent(), label);
       if (windowDates[label]) assert.deepStrictEqual(await chartDates(), windowDates[label], `${label} includes its boundary and excludes the previous day`);
       assert.deepStrictEqual(await cardValues(), windowCards[label], `${label} summary uses the same records as the chart`);
       assert.equal(await page.locator('.auto-mood-bar-count').first().textContent(), windowCards[label][0], `${label} emotions use the same recorded days`);
       assert.equal(await page.locator('.auto-mood-readout-date .auto-mood-readout-score').innerText(), '2099-04-01');
     }
-    await page.getByRole('button', { name: 'Custom', exact: true }).click();
+    const dateRange = page.getByRole('combobox', { name: 'Date range' });
+    const previousPeriod = page.getByRole('button', { name: 'Previous period' });
+    const nextPeriod = page.getByRole('button', { name: 'Next period' });
+    await dateRange.selectOption('60');
+    assert(await nextPeriod.isDisabled());
+    await previousPeriod.click();
+    assert.deepStrictEqual(await chartDates(), ['2099-01-31']);
+    assert.equal(await dateRange.inputValue(), '60');
+    await nextPeriod.click();
+    assert.deepStrictEqual(await chartDates(), windowDates['60 days']);
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
     await page.getByLabel('Start date', { exact: true }).fill('2099-03-25');
     await page.getByLabel('End date', { exact: true }).fill('2099-03-27');
     await page.getByRole('button', { name: 'Apply range', exact: true }).click();
@@ -212,24 +226,24 @@ async function inspectLayout(page, label) {
     assert.equal(await page.locator('.auto-mood-svg .data-point').count(), 0);
     assert.equal(await page.getByRole('combobox', { name: 'Recorded date' }).isDisabled(), true);
     assert.equal(await page.locator('.auto-mood-explorer-emotions').isHidden(), true, 'empty ranges hide the previous day\'s emotions');
-    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('0');
     assert.deepStrictEqual(await cardValues(), windowCards.All, 'preset restores chart and summaries after an empty custom range');
     assert.equal(await page.evaluate(() => JSON.stringify(fixture.plugin.records)), rangeRecordsBefore, 'changing range does not alter records');
     assert.equal(await page.locator('.auto-mood-day').count(), historyBefore, 'changing range does not filter history');
     await page.evaluate(() => fixture.plugin.renderDashboard(document.getElementById('dashboard')));
-    assert.equal(await page.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed'), 'true', 'redrawing the same dashboard keeps the selected range');
+    assert.equal(await page.getByRole('combobox', { name: 'Date range' }).inputValue(), '0', 'redrawing the same dashboard keeps the selected range');
     assert.deepStrictEqual(await cardValues(), windowCards.All);
     await page.evaluate(() => {
       for (const date of ['2099-03-26', '2099-03-27']) fixture.plugin.records[date].energyScore = null;
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
     });
-    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('7');
     assert.equal((await cardValues())[2], '2.0', 'missing scores are excluded from the average');
     await page.evaluate(() => {
       fixture.plugin.records['2099-04-01'].energyScore = null;
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
     });
-    await page.getByRole('button', { name: '7 days', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('7');
     assert.equal((await cardValues())[2], '—', 'a metric without scores in the selected window has no average');
     // Irregular calendar gaps and window boundaries must not become equally spaced observations.
     await page.evaluate(() => {
@@ -239,7 +253,9 @@ async function inspectLayout(page, label) {
       const emotions = [['calm', 'relief'], [], ['sadness', 'anxiety', 'lonely'], ['hopeful', 'joy']];
       fixture.plugin.records = Object.fromEntries(values.map((record, i) => [dates[i], { ...record, date: dates[i], dateBasis: 'detected-note-date', status: 'complete', emotions: emotions[i] }]));
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
-      [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === 'All').click();
+      const range = document.querySelector('select[aria-label="Date range"]');
+      range.value = '0';
+      range.dispatchEvent(new Event('change'));
     });
     assert.equal(await page.locator('.auto-mood-card').filter({ hasText: 'AVG INTENSITY' }).locator('.auto-mood-card-value').innerText(), '3.5', 'intensity card averages scored records');
     await page.getByLabel('Group by', { exact: true }).selectOption('day');
@@ -280,13 +296,13 @@ async function inspectLayout(page, label) {
     await datePicker.selectOption({ label: '2099-01-01' });
     const selectedX = await page.locator('.auto-mood-svg .selected-point').first().getAttribute('cx');
     assert.equal(Number(selectedX), positions[0], 'selected point follows the keyboard-selected day');
-    await page.getByRole('button', { name: '90 days', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('90');
     assert.equal(await page.locator('.auto-mood-svg circle[data-series="moodScore"]').count(), 3, 'window includes its 90-day boundary and excludes older records');
     assert.equal(await page.locator('.auto-mood-readout-date .auto-mood-readout-score').innerText(), '2099-04-01');
-    await page.getByRole('button', { name: '30 days', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('30');
     assert.equal(await page.locator('.auto-mood-svg circle[data-series="moodScore"]').count(), 1);
     assert(await datePicker.isDisabled(), 'one-day window has a disabled date picker');
-    await page.getByRole('button', { name: 'All', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('0');
     assert.equal(await page.locator('.auto-mood-svg circle[data-series="moodScore"]').count(), 4);
     await page.locator('.auto-mood-svg').click({ position: { x: 32, y: 80 } });
     assert.equal(await page.locator('.auto-mood-readout-date .auto-mood-readout-score').innerText(), '2099-01-01', 'chart selection picks the nearest recorded day');
@@ -339,7 +355,7 @@ async function inspectLayout(page, label) {
       });
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
     });
-    await page.getByRole('button', { name: '14 days', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('14');
     const compositionRecordsBefore = await page.evaluate(() => JSON.stringify(fixture.plugin.records));
     assert.deepStrictEqual(await page.locator('.auto-mood-composition-legend li').allTextContents(),
       ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'], 'the legend contains the ten leaders within the selected dates');
@@ -377,7 +393,7 @@ async function inspectLayout(page, label) {
       assert(Math.abs(bottom - 15) < 1e-6, 'each populated column reaches 100%');
     }
     assert(plot.marks.every(mark => Math.abs(mark.width - plot.marks[0].width) < 1e-6), 'all periods have equal-width columns');
-    await page.getByRole('button', { name: 'Custom', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
     await page.getByLabel('Start date', { exact: true }).fill('2099-01-08');
     await page.getByLabel('End date', { exact: true }).fill('2099-01-11');
     await page.getByRole('button', { name: 'Apply range', exact: true }).click();
@@ -407,7 +423,7 @@ async function inspectLayout(page, label) {
         });
         fixture.plugin.renderDashboard(document.getElementById('dashboard'));
       }, theme);
-      await page.getByRole('button', { name: 'All', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Date range' }).selectOption('0');
       const rendered = await page.evaluate(() => ({
         legend: Object.fromEntries([...document.querySelectorAll('.auto-mood-composition-legend li')].map(item => [item.textContent, getComputedStyle(item.querySelector('.auto-mood-composition-swatch')).backgroundColor])),
         marks: [...document.querySelectorAll('.auto-mood-composition-chart rect[data-emotion]')].map(rect => ({label: rect.dataset.emotion, fill: getComputedStyle(rect).fill})),
@@ -446,7 +462,7 @@ async function inspectLayout(page, label) {
     assert.notEqual(beforeColors.legend.constructor, 'rgb(0, 0, 0)', 'custom labels do not collide with object prototype names');
     assert(beforeColors.segments.length > 0);
     for (const [emotion, fill] of beforeColors.segments) assert.equal(fill, beforeColors.legend[emotion], `${emotion} segment matches its legend`);
-    await page.getByRole('button', { name: 'Custom', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
     await page.getByLabel('Start date', { exact: true }).fill('2099-01-08');
     await page.getByLabel('End date', { exact: true }).fill('2099-01-10');
     await page.getByRole('button', { name: 'Apply range', exact: true }).click();

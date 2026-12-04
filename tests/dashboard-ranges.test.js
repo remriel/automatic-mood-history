@@ -25,13 +25,21 @@ const root = new Element(); root.rootConnected = true; plugin.renderContainers.a
 const nodes = () => root.walk();
 const byClass = name => nodes().filter(el => el.classList.contains(name));
 const button = label => nodes().find(el => el.tagName === "button" && el.textContent === label);
-const click = label => { assert(button(label), `missing ${label}`); button(label).trigger("click"); };
 const cards = () => byClass("auto-mood-card-value").map(el => el.textContent);
 const chart = () => nodes().filter(el => el.tagName === "circle" && el.classList.contains("data-point") && el.getAttribute("data-series") === "moodScore");
 const composition = () => byClass("auto-mood-composition-chart")[0];
 const marks = () => composition().walk().filter(el => el.tagName === "rect");
-const active = () => nodes().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
-const activeIn = element => element.walk().filter(el => el.tagName === "button" && el.getAttribute("aria-pressed") === "true" && el.parentElement?.classList.contains("auto-mood-range-controls")).map(el => el.textContent);
+const rangeSelect = element => element.walk().find(el => el.getAttribute("aria-label") === "Date range");
+const activeIn = element => {
+  const select = rangeSelect(element);
+  return select.children.filter(option => option.value === select.value).map(option => option.textContent);
+};
+const active = () => activeIn(root);
+const selectRange = label => {
+  const select = rangeSelect(root);
+  select.value = select.children.find(option => option.textContent === label).value;
+  select.trigger("change");
+};
 const axisTicks = () => byClass("grid").map(line => Number(line.getAttribute("data-score")));
 const axisBounds = () => { const ticks = axisTicks(); return [ticks[0], ticks.at(-1)]; };
 const assertSingleAxis = () => {
@@ -46,7 +54,7 @@ assert.deepEqual(plugin.validateSettings({ hiddenChartSeries: [] }).hiddenChartS
 assert.deepEqual(byClass("auto-mood-series-toggle").filter(el => el.getAttribute("aria-pressed") === "true").map(el => el.textContent), ["Mood", "Energy"]);
 assert.deepEqual(active(), ["14 days"]);
 for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["All", 0]]) {
-  click(label);
+  selectRange(label);
   const visible = Object.values(plugin.records).filter(record => !span || record.date >= dateAt(span - 1));
   assert.deepEqual(active(), [label], `${label} is selected`);
   assertSingleAxis();
@@ -84,6 +92,29 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
     assert(!chart().some(circle => circle.textContent.includes(dateAt(180))), "the day before the boundary is excluded");
   }
 }
+const arrow = name => nodes().find(el => el.getAttribute("aria-label") === name);
+const previous = () => arrow("Previous period");
+const next = () => arrow("Next period");
+const datesShown = () => byClass("auto-mood-chart-range")[0].textContent;
+selectRange("60 days");
+assert(next().disabled);
+previous().trigger("click");
+assert(datesShown().includes(dateAt(119) + " to " + dateAt(60)));
+assert.deepEqual(active(), ["60 days"]);
+assert.equal(Number(cards()[0]), 1);
+assert.equal(chart().length, 1);
+assert.equal(marks().length, 60);
+plugin.refreshRenderers();
+assert(datesShown().includes(dateAt(119) + " to " + dateAt(60)));
+next().trigger("click");
+assert(datesShown().includes(dateAt(59) + " to " + dateAt(0)));
+assert(next().disabled);
+selectRange("1 year");
+previous().trigger("click");
+assert(previous().disabled);
+assert.equal(Number(cards()[0]), 1);
+selectRange("All");
+assert(previous().disabled && next().disabled);
 // All keeps its selection and refreshes the card and plotted points after a source update.
 const extra = dateAt(401); plugin.records[extra] = { ...plugin.records[dateAt(0)], date: extra };
 plugin.refreshRenderers();
@@ -98,7 +129,8 @@ root.rootConnected = false; plugin.refreshRenderers();
 assert.equal(plugin.chartSeriesViews.size, 2, "redrawing a second dashboard keeps the detached dashboard's chart controls");
 root.rootConnected = true; plugin.renderContainers.delete(second); plugin.disposeDashboard(second);
 // Custom and invalid ranges update all components and retain valid selections across refreshes.
-click("Custom");
+selectRange("Custom");
+assert(previous().disabled && next().disabled);
 const input = label => nodes().find(el => el.tagName === "input" && el.getAttribute("aria-label") === label);
 input("Start date").value = dateAt(13); input("End date").value = dateAt(0);
 let form = byClass("auto-mood-custom-range")[0]; form.trigger("submit");
@@ -116,7 +148,7 @@ assert.equal(Number(cards()[0]), 0); assert.equal(chart().length, 0); assert.equ
 assert(marks().every(x => x.getAttribute("data-empty") === "true"));
 assert(marks().every(x => x.getAttribute("fill") === "#9ca3af" && x.style.fill === "#9ca3af"), "empty periods use neutral gray even with theme overrides");
 assert(byClass("auto-mood-composition-details")[0].textContent.includes("No scored records"));
-click("7 days"); assert.equal(Number(cards()[0]), 2); assert.equal(chart().length, 2);
+selectRange("7 days"); assert.equal(Number(cards()[0]), 2); assert.equal(chart().length, 2);
 assert.deepEqual(savedRange, { days: 7 }, "last used range is queued for persistence");
 const lastReopened = new Element(); lastReopened.rootConnected = true; plugin.renderDashboard(lastReopened);
 assert.deepEqual(activeIn(lastReopened), ["7 days"], "an unset default reopens the last preset");
@@ -137,7 +169,7 @@ const legend = () => byClass("auto-mood-composition-legend")[0].children.map(ite
 plugin.records[dateAt(13)].emotions = ["relief"];
 plugin.refreshRenderers();
 assert.deepEqual(legend(), ["joy"], "a 7-day preset omits emotions outside its range");
-click("14 days");
+selectRange("14 days");
 assert.deepEqual(legend(), ["joy", "relief"], "a wider preset includes the earlier emotion");
 plugin.records[dateAt(13)].emotions = ["gratitude"];
 plugin.refreshRenderers();
@@ -148,7 +180,7 @@ console.log("PASS all dashboard ranges, live redraws, temporary detachment, cust
 plugin.records[dateAt(3)] = { date: dateAt(3), dateBasis: "detected-note-date", status: "insufficient" };
 changedDay.analysisSource = "groq";
 plugin.refreshRenderers();
-click("All");
+selectRange("All");
 const choose = (name, value) => {
   const control = nodes().find(node => node.tagName === "select" && node.getAttribute("aria-label") === name);
   control.value = value;
@@ -163,7 +195,7 @@ choose("Scoring method", "groq · 1–10");
 assert.equal(cards()[0], "1");
 assert(byClass("auto-mood-chart-range")[0].textContent.includes("1 insufficient evidence"));
 choose("Rolling average", "30");
-click("7 days");
+selectRange("7 days");
 assert(byClass("auto-mood-chart-range")[0].textContent.includes("30-calendar-day"));
 choose("Scoring method", "");
 choose("Group by", "day");
@@ -192,7 +224,7 @@ plugin.records = Object.fromEntries(scoreRecords.map(([date, moodScore, energySc
 plugin.settings.hiddenChartSeries = ["energyScore", "connectionScore", "intensityScore"];
 plugin.refreshRenderers();
 const setCustom = (start, end) => {
-  click("Custom");
+  selectRange("Custom");
   input("Start date").value = start;
   input("End date").value = end;
   byClass("auto-mood-custom-range")[0].trigger("submit");
