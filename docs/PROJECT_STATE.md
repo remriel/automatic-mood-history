@@ -1,3 +1,6 @@
+# RESUME HERE — Calendar trend views 2.4.1
+
+2.4.1 is the published calendar trend release. The 2.4.0 candidate failed a layout assertion that counted daily marks without explicitly selecting daily grouping. PR #47 corrected that test setup and bumped the version, preserving the original tag. Release workflow 47239956916 produced main.js, manifest.json and styles.css.
 
 # Calendar trend views, 2.4.0
 

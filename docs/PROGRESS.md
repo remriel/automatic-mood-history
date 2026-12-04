@@ -1,3 +1,6 @@
+# 2.4.1 publication
+
+100% of release scope. [2.4.1 is published](https://github.com/remriel/automatic-mood-history/releases/tag/2.4.1) from PR #47 and tag commit 226094f. The local test suite, mobile checks, release audit and desktop/mobile browser layout tests passed. GitHub lists all three plugin assets, and the downloaded manifest reports 2.4.1. Native Obsidian testing remains open.
 
 # Adaptive trend release
 
