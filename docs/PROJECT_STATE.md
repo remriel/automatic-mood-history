@@ -1,3 +1,11 @@
+# RESUME HERE - Obsidian Desktop and Shared Detail, 3.0.0
+
+The 3.0.0 release candidate combines the Shared Detail chart work from db1145a with the switch to Obsidian Desktop. The root manifest is the source used directly by release packaging. Mobile foreground/background hooks and coarse-pointer layout rules are retired. Desktop startup, scheduled recovery, provider consent, vault I/O, history formats, and narrow-pane and keyboard behavior remain supported.
+
+The packaged desktop test retains mocked checks for all five provider routes, environment keys, secret storage, network failure, offline scoring, exports, and cancellation. CI and the release workflow use desktop Chromium. Historical release notes and migration records describe the behavior of their own versions.
+
+Use the main-branch release workflow and verify the three artifacts for 3.0.0 after merge. Native upgrade testing requires a disposable desktop vault. The live installed plugin is outside this change.
+
 # RESUME HERE - Shared Detail trend axis
 
 The local chart branch starts from the verified 2.4.1 source at 088569e. The dashboard uses 220 px of plot height per metric and defaults to Shared Detail for every preset and custom range. The Full scale (1–10) option is display-only and stays selected while that dashboard is open.

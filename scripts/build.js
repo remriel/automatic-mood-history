@@ -11,7 +11,7 @@ const morningPagesLicensePath = path.join(root, "src", "vendor", "MORNING-PAGES-
 const fallbackPath = path.join(root, "src", "morning-pages-fallback.js");
 const outputPath = path.join(root, "main.js");
 
-// Both source modules import the same registry. Inline it once for mobile.
+// Both source modules import the same registry. Inline it once in the release bundle.
 const providers = fs.readFileSync(path.join(root, "src/providers.js"), "utf8")
   .split("module.exports =")[0];
 const providerImport = /^const .* = require\("\.\/providers"\);\r?\n/m;
@@ -35,7 +35,7 @@ if (!importPattern.test(source)) throw new Error("Could not find sentiment-core 
 source = source.replace(importPattern, "\n");
 
 const banner = [
-  "/* Automatic Mood History — bundled for Obsidian. */",
+  "/* Automatic Mood History — bundled for Obsidian Desktop. */",
   "/* Source files: src/main.js + src/sentiment-core.js */",
   ""
 ].join("\n");

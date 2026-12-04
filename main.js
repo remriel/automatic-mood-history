@@ -1,4 +1,4 @@
-/* Automatic Mood History — bundled for Obsidian. */
+/* Automatic Mood History — bundled for Obsidian Desktop. */
 /* Source files: src/main.js + src/sentiment-core.js */
 /* VADER Sentiment JS third-party Apache-2.0 license (full text)
                                  Apache License
@@ -1146,7 +1146,6 @@ return module.exports;
 const {
   Component,
   Notice,
-  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -1393,7 +1392,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         console.error("Automatic Mood History could not prepare its history files", error);
         new Notice(`Automatic Mood History loaded, but could not prepare its history files: ${error.message}`, 9000);
       }
-      this.registerForegroundRecovery();
       if (this.settings.analyzeOnStartup || this.settings.autoAnalyze) {
         const startupTimer = window.setTimeout(() => {
           if (this.unloaded) return;
@@ -1409,7 +1407,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   onunload() {
     this.unloaded = true;
     this.analysisEpoch = (this.analysisEpoch || 0) + 1;
-    if (this.foregroundRecoveryTimer) window.clearTimeout(this.foregroundRecoveryTimer);
     for (const timer of this.debounceTimers?.values() || []) window.clearTimeout(timer);
     this.debounceTimers?.clear();
     this.disposeDashboard();
@@ -1688,35 +1685,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       ].filter(Boolean));
       for (const date of affectedDates) this.scheduleDate(date);
     }));
-  }
-
-  isMobileBackground() {
-    return Boolean(Platform?.isMobileApp && typeof document !== "undefined" && document.visibilityState === "hidden");
-  }
-
-  registerForegroundRecovery() {
-    if (this.unloaded || typeof document === "undefined") return;
-    let wasHidden = document.visibilityState === "hidden";
-    const resume = () => {
-      if (this.unloaded) return;
-      if (document.visibilityState === "hidden") { wasHidden = true; return; }
-      // An interrupted background scan may have cancelled before it could
-      // record pending dates. Reconcile sources on a real foreground return.
-      if (wasHidden) { this.lastAutomaticReconcileAt = 0; wasHidden = false; }
-      this.runtime.apiKeyDetected = Boolean(this.apiKey());
-      this.refreshRenderers();
-      if (!this.settings.autoAnalyze) return;
-      if (this.foregroundRecoveryTimer) window.clearTimeout(this.foregroundRecoveryTimer);
-      // Mobile timers stop while suspended. Coalesce resume/online/focus events
-      // and let the existing recovery policy enforce backoff and consent.
-      this.foregroundRecoveryTimer = window.setTimeout(() => {
-        this.foregroundRecoveryTimer = null;
-        void this.runAutomaticRecovery();
-      }, 1800);
-    };
-    this.registerDomEvent(document, "visibilitychange", resume);
-    this.registerDomEvent(window, "focus", resume);
-    this.registerDomEvent(window, "online", resume);
   }
 
   get outputFolder() {
@@ -2227,7 +2195,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const epoch = this.analysisEpoch || 0;
     return () => {
       if (this.unloaded || this.storageReadFailed || this.settingsValidationError || this.settingsSaveFailed || (this.analysisEpoch || 0) !== epoch || signature() !== initial ||
-        options.background && (this.isMobileBackground() || !this.settings.autoAnalyze && !(options.startup && this.settings.analyzeOnStartup))) this.cancelAnalysis();
+        options.background && !this.settings.autoAnalyze && !(options.startup && this.settings.analyzeOnStartup)) this.cancelAnalysis();
     };
   }
 
@@ -2333,7 +2301,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     try {
       response = await requestUrl(providerRequest(id, this.apiKey(), payload));
     } catch {
-      // A phone losing connectivity is a transport failure, not malformed JSON.
+      // Network failures use connection backoff.
       const error = new Error(`${this.provider.name} could not be reached.`);
       error.code = "connection";
       throw error;
@@ -2612,7 +2580,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   async runAutomaticRecovery() {
-    if (this.unloaded || this.isMobileBackground() || !this.settings.autoAnalyze || this.activeScan || this.checkingGroq || this.automaticRecoveryRunning) return;
+    if (this.unloaded || !this.settings.autoAnalyze || this.activeScan || this.checkingGroq || this.automaticRecoveryRunning) return;
     this.automaticRecoveryRunning = true;
     try {
       if (Object.entries(this.runtime.pendingWrites || {}).some(([key]) => !this.runtime.pendingDates?.[key] || Date.parse(this.runtime.pendingDates[key].retryAt) <= Date.now())) await this.recoverPendingWrites({ background: true });
@@ -3993,7 +3961,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     containerEl.classList.add("auto-mood-settings");
     containerEl.createEl("h2", { text: "Automatic Mood History" });
     containerEl.createEl("p", {
-      text: "Markdown notes use detected filename dates, or their creation date when undated. Choose which folders to analyze. New setups scan all eligible notes except in excluded folders. Local analysis works offline on desktop, Android and iPhone. Cloud analysis is optional."
+      text: "Markdown notes use detected filename dates, or their creation date when undated. Choose which folders to analyze. New setups scan all eligible notes except in excluded folders. Local analysis works offline in Obsidian Desktop. Cloud analysis is optional."
     });
     new Setting(containerEl)
       .setName("Default dashboard range")
@@ -4077,7 +4045,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
         }
       }));
     if (typeof this.plugin.app?.secretStorage?.setSecret !== "function") {
-      keySetting.setDesc(`Update to Obsidian 1.11.4 or newer to save a ${provider.name} key on Android or iPhone. Local analysis works without a key. Desktop can also use ${provider.env}.`);
+      keySetting.setDesc(`Update to Obsidian 1.11.4 or newer to save a ${provider.name} key in Obsidian. Local analysis works without a key. You can also set ${provider.env}.`);
     }
     new Setting(containerEl)
       .setName(`Enable ${provider.name} analysis`)
@@ -4140,7 +4108,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     });
     new Setting(containerEl)
       .setName("Analyze note changes automatically")
-      .setDesc("Reanalyze the note's detected-date group after any included note changes. On phones, analysis resumes while Obsidian is open; Android and iOS may suspend it in the background.")
+      .setDesc("Reanalyze the note's detected-date group after any included note changes.")
       .addToggle((toggle) => toggle
         .setValue(this.plugin.settings.autoAnalyze)
         .onChange(async (value) => {

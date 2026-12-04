@@ -1,3 +1,13 @@
+# Obsidian Desktop release, 3.0.0
+
+- [x] Require Obsidian Desktop in the packaged manifest and rebuild the tracked bundle.
+- [x] Retire mobile runtime, styling, tests, and CI. Retain desktop provider and layout coverage.
+- [x] Document Shared Detail, Full scale, desktop requirements, and verification. Refresh README screenshots with fictional results.
+- [x] Reserve a new version in the manifest, package, lockfile, and Obsidian compatibility map.
+- [x] Pass the functional suite, desktop bundle and Chromium layout checks. Verify the manifest and package versions and rebuild the bundle twice.
+
+Use the [3.0.0 release](https://github.com/remriel/automatic-mood-history/releases/tag/3.0.0) and the main-branch Release workflow for public asset verification. Native Obsidian upgrade and physical platform checks remain open.
+
 # Shared Detail chart update
 
 100% of the requested local implementation, regression checks, and synthetic comparisons are complete. Verified all eight presets plus Custom, rolling boundary isolation, flat and empty/sparse ranges, single observations, grouped outliers, latest actual inside and outside the range, visible and hidden series, hover stability, and unchanged stored scores.

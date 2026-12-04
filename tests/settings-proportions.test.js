@@ -51,7 +51,7 @@ const { fixtureHTML } = require("./layout-fixture");
           assert(row.control.width <= 322, `${label}: controls dominate the row`);
           assert(row.info.width >= row.control.width, `${label}: text has less space than controls`);
         }
-        for (const target of row.targets) assert(target.height >= 43, `${label}: ${target.tag} has a small touch target`);
+        for (const target of row.targets) assert(target.height >= 43, `${label}: ${target.tag} has a small control`);
       }
       {
         const label = activeEditor;
@@ -60,6 +60,6 @@ const { fixtureHTML } = require("./layout-fixture");
         assert(row.control.width >= row.info.width - 2, `${label} editor uses the available width`);
       }
     }
-    console.log("PASS settings proportions: content-sized rows, balanced desktop columns, full-width folder editors, touch targets and 200% text");
+    console.log("PASS settings proportions: content-sized rows, balanced desktop columns, full-width folder editors, control sizing and 200% text");
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
