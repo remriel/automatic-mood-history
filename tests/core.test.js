@@ -99,14 +99,14 @@ console.log("automatic-mood-history core tests passed");
 assert.strictEqual(core.boundedSourceText(["a".repeat(100), "later"], 12), "aaaaa\n\nlater");
 assert(markdown.includes("[[Daily/2030-03-14|Daily/2030-03-14]]"));
 
-// A missing week, leap day, preceding-window history and partial months.
+// A missing week, leap day, excluded preceding-window history and partial months.
 const fictional = ["2024-02-01","2024-02-25","2024-02-29","2024-03-01"].map((date,i) =>
   ({ date, moodScore: [10,2,4,9][i], intensityScore: i === 3 ? null : 1 }));
 const bounds = { start: "2024-02-28", end: "2024-03-02" };
 const months = core.trendBuckets(fictional, bounds, "month", 7);
 assert.deepEqual(months.map(b => b.days), [["2024-02-29"],["2024-03-01"]]);
-assert.equal(months[0].metrics.moodScore.rolling, 3);
-assert.equal(months[1].metrics.moodScore.rolling, 5);
+assert.equal(months[0].metrics.moodScore.rolling, 4);
+assert.equal(months[1].metrics.moodScore.rolling, 6.5);
 assert.equal(months[1].metrics.intensityScore, undefined);
 assert.equal(core.trendDate(months[0].start), bounds.start);
 assert.equal(core.trendDate(months[1].end), bounds.end);

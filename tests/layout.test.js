@@ -67,6 +67,15 @@ async function inspectLayout(page, label) {
         assert(graph.labels <= Math.max(2, Math.floor(graph.width / 70)), "dense date labels do not collide");
       }
     }
+    await page.getByRole("button", { name: "Full scale (1–10)", exact: true }).click();
+    const grids = page.locator('.auto-mood-svg .grid[data-grid="moodScore"]');
+    const fullMin = await grids.first().getAttribute("y1");
+    const fullMax = await grids.last().getAttribute("y1");
+    assert.equal(Number(fullMin) - Number(fullMax), 220, "the desktop plot has 220 CSS pixels of score height");
+    await page.getByRole("button", { name: "Shared Detail", exact: true }).click();
+    const beforeHover = await grids.evaluateAll(lines => lines.map(line => line.getAttribute("y1")));
+    await page.locator('.auto-mood-svg .data-point').first().hover();
+    assert.deepEqual(await grids.evaluateAll(lines => lines.map(line => line.getAttribute("y1"))), beforeHover, "hover leaves the shared scale stable");
     await page.evaluate(() => {
       const records = Object.values(fixture.plugin.records).filter(r => r.dateBasis === 'detected-note-date' && r.status === 'complete').sort((a, b) => a.date.localeCompare(b.date));
       records[0].intensityScore = null;
@@ -80,7 +89,7 @@ async function inspectLayout(page, label) {
       if (marks.length !== records.length - 2) throw new Error('Missing intensity is omitted rather than plotted as zero');
       const mark = marks[0];
       if (!mark.querySelector('title').textContent.includes(records[1].date + ': Intensity 10/10')) throw new Error('Intensity tooltip uses saved score and date');
-      const top = Number(svg.querySelectorAll('.grid[data-grid="intensityScore"]')[4].getAttribute('y1'));
+      const top = Number(svg.querySelector('.grid[data-grid="intensityScore"][data-score="10"]').getAttribute('y1'));
       if (Number(mark.getAttribute('cy')) !== top) throw new Error('Intensity ten aligns with the top gridline');
       if (svg.querySelectorAll('.series-heading').length !== 4) throw new Error('Each metric has a separate labeled chart');
       if (!document.querySelector('.auto-mood-cards').textContent.includes('AVG INTENSITY')) throw new Error('Intensity average is present');

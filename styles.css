@@ -201,6 +201,11 @@
   max-width: 100%;
 }
 
+.auto-mood-chart-range[hidden],
+.auto-mood-svg[hidden] {
+  display: none;
+}
+
 .auto-mood-chart-range {
   margin: 0 0 12px;
   font-size: 0.75rem;
@@ -694,18 +699,24 @@ body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings
 .auto-mood-chart-empty[hidden] { display: none; }
 
 /* Trend controls and the selected-day detail work in narrow panes and on touch. */
-.auto-mood-range-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
-.auto-mood-range-controls button {
+.auto-mood-range-controls,
+.auto-mood-scale-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
+.auto-mood-range-controls button,
+.auto-mood-scale-controls button {
   min-height: 31px; height: auto; padding: 5px 8px; border: 2px solid var(--amh-frame);
   border-radius: 0; background: var(--amh-surface); color: var(--amh-text);
   font: inherit; font-size: .65rem; font-weight: 800; cursor: pointer;
 }
-@media (pointer: coarse) { .auto-mood-range-controls button { min-height: 44px; } }
-.auto-mood-range-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
-.auto-mood-range-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
-.auto-mood-svg .series-lane { fill: var(--amh-surface-alt); opacity: .55; }
+@media (pointer: coarse) {
+  .auto-mood-range-controls button, .auto-mood-scale-controls button { min-height: 44px; }
+}
+.auto-mood-range-controls button[aria-pressed="true"],
+.auto-mood-scale-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
+.auto-mood-range-controls button:focus-visible,
+.auto-mood-scale-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
+.auto-mood-svg .series-lane { fill: var(--amh-surface-alt); stroke: var(--amh-grid); opacity: .65; }
 .auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
-.auto-mood-svg .selected-point { pointer-events: none; }
+.auto-mood-svg .selected-point:not(.latest-actual) { pointer-events: none; }
 .auto-mood-explorer {
   margin-top: 12px;
   padding: 14px 16px;
@@ -889,6 +900,7 @@ body:not(.is-phone) .modal.mod-settings .vertical-tab-content.auto-mood-settings
   .auto-mood-actions button,
   .auto-mood-chart-legend .auto-mood-series-toggle,
   .auto-mood-range-controls button,
+  .auto-mood-scale-controls button,
   .auto-mood-custom-range button { min-height: 44px; }
 }
 

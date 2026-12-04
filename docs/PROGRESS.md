@@ -1,3 +1,9 @@
+# Shared Detail chart update
+
+100% of the requested local implementation, regression checks, and synthetic comparisons are complete. Verified all eight presets plus Custom, rolling boundary isolation, flat and empty/sparse ranges, single observations, grouped outliers, latest actual inside and outside the range, visible and hidden series, hover stability, and unchanged stored scores.
+
+Passed npm test, npm run test:mobile, npm run test:layout, npm run test:mobile-layout (Android Chromium and iPhone WebKit emulation), npm run audit:release, and git diff --check. Current public release remains 2.4.1. No release artifacts or vault files were updated. The chart build is ready for native Obsidian review from the local branch.
+
 # 2.4.1 publication
 
 100% of release scope. [2.4.1 is published](https://github.com/remriel/automatic-mood-history/releases/tag/2.4.1) from PR #47 and tag commit 226094f. The local test suite, mobile checks, release audit and desktop/mobile browser layout tests passed. GitHub lists all three plugin assets, and the downloaded manifest reports 2.4.1. Native Obsidian testing remains open.

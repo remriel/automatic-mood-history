@@ -1,3 +1,11 @@
+# RESUME HERE - Shared Detail trend axis
+
+The local chart branch starts from the verified 2.4.1 source at 088569e. The dashboard uses 220 px of plot height per metric and defaults to Shared Detail for every preset and custom range. The Full scale (1–10) option is display-only and stays selected while that dashboard is open.
+
+The chart builds calendar buckets and trailing means from in-range scores for the selected scoring method. Shared Detail computes one linear axis across all visible metrics using rendered statistics, grouped extremes, and the globally latest eligible scored day when it falls inside the range. Grouped extremes appear as small dots at their recorded dates. A ring identifies the latest actual independently of the day selected in the explorer. The composer, score records, and history are unchanged.
+
+Browser fixtures exercise the built bundle. Preview images use fictional records and live in the owner's private Codex folder on Drive. This milestone stays on the local chart branch. Native Obsidian and physical-device checks remain open.
+
 # RESUME HERE — Calendar trend views 2.4.1
 
 2.4.1 is the published calendar trend release. The 2.4.0 candidate failed a layout assertion that counted daily marks without explicitly selecting daily grouping. PR #47 corrected that test setup and bumped the version, preserving the original tag. Release workflow 47239956916 produced main.js, manifest.json and styles.css.

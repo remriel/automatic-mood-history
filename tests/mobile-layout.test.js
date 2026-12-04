@@ -94,6 +94,22 @@ async function run() {
       await picker.selectOption({ index: 0 });
       assert.notEqual(await page.locator(".auto-mood-readout-date .auto-mood-readout-score").innerText(), latest, "the date picker selects another recorded day");
       await page.getByRole("button", { name: "All", exact: true }).tap();
+      const fullScale = page.getByRole("button", { name: "Full scale (1–10)", exact: true });
+      const sharedDetail = page.getByRole("button", { name: "Shared Detail", exact: true });
+      assert.equal(await sharedDetail.getAttribute("aria-pressed"), "true");
+      await fullScale.tap();
+      assert.equal(await fullScale.getAttribute("aria-pressed"), "true");
+      const chart = page.locator(".auto-mood-svg");
+      const mobileGeometry = await chart.evaluate(svg => {
+        const grid = [...svg.querySelectorAll('.grid[data-grid="moodScore"]')];
+        return {
+          plotHeight: Number(grid[0].getAttribute("y1")) - Number(grid.at(-1).getAttribute("y1")),
+          chartHeight: svg.getBoundingClientRect().height
+        };
+      });
+      assert.equal(mobileGeometry.plotHeight, 220, "narrow panes keep the full plotting height");
+      assert(mobileGeometry.chartHeight > page.viewportSize().height, "stacked panels extend vertically so the page can scroll");
+      await sharedDetail.tap();
       for (const label of ["Mood", "Energy", "Connection", "Intensity"]) {
         const button = page.getByRole("button", { name: label, exact: true });
         await button.tap();

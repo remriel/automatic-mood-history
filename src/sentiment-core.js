@@ -72,8 +72,8 @@ function trendDefaults(days) {
     rolling: days > 180 && days <= 365 ? 30 : days > 30 && days <= 90 ? 7 : 0 };
 }
 
-// Sorted, filtered observations only. Rolling windows include earlier available
-// history and emit a value only on dates with a score for that metric.
+// Sorted, filtered observations. Bucket statistics and rolling windows use
+// only observations inside the selected dates.
 function trendBuckets(records, bounds, unit, rolling) {
   const first = trendTime(bounds.start), last = trendTime(bounds.end);
   const queues = new Map(SCORE_FIELDS.map(field => [field, []]));
@@ -81,17 +81,14 @@ function trendBuckets(records, bounds, unit, rolling) {
   for (const record of records) {
     const time = trendTime(record.date);
     if (time > last) break;
-    if (time < first - rolling * TREND_DAY) continue;
-    let bucket;
-    if (time >= first) {
-      const [start, end] = trendPeriod(time, unit);
-      bucket = buckets[buckets.length - 1];
-      if (bucket?.start !== Math.max(start, first)) {
-        bucket = { start: Math.max(start, first), end: Math.min(end, last), days: [], metrics: {} };
-        buckets.push(bucket);
-      }
-      bucket.days.push(record.date);
+    if (time < first) continue;
+    const [start, end] = trendPeriod(time, unit);
+    let bucket = buckets[buckets.length - 1];
+    if (bucket?.start !== Math.max(start, first)) {
+      bucket = { start: Math.max(start, first), end: Math.min(end, last), days: [], metrics: {} };
+      buckets.push(bucket);
     }
+    bucket.days.push(record.date);
     for (const field of SCORE_FIELDS) {
       const value = record[field];
       if (!Number.isFinite(value)) continue;
@@ -100,14 +97,14 @@ function trendBuckets(records, bounds, unit, rolling) {
         while (queue.length && queue[0].time <= time - rolling * TREND_DAY) queue.shift();
         queue.push({ time, value });
       }
-      if (!bucket) continue;
-      const metric = bucket.metrics[field] ||= { values: [] };
-      metric.values.push(value);
+      const metric = bucket.metrics[field] ||= { points: [] };
+      metric.points.push({ time, value });
       if (rolling) metric.rolling = queue.reduce((sum, point) => sum + point.value, 0) / queue.length;
     }
   }
   for (const bucket of buckets) for (const metric of Object.values(bucket.metrics)) {
-    const values = metric.values.sort((a,b) => a-b);
+    const points = metric.points.sort((a, b) => a.value - b.value);
+    const values = points.map(point => point.value);
     const quantile = fraction => {
       const pos = (values.length - 1) * fraction, index = Math.floor(pos);
       return values[index] + (pos - index) * (values[Math.ceil(pos)] - values[index]);
@@ -116,9 +113,41 @@ function trendBuckets(records, bounds, unit, rolling) {
     metric.mean = values.reduce((a,b) => a+b, 0) / values.length;
     metric.low = quantile(.25);
     metric.high = quantile(.75);
-    delete metric.values;
+    const fence = 1.5 * (metric.high - metric.low);
+    // Keep both ends of the recorded range visible alongside the middle 50%.
+    // Retain other outliers beyond the usual 1.5-IQR fences at their real dates.
+    metric.extremes = points.filter((point, index) =>
+      (point.value < metric.low && (index === 0 || point.value < metric.low - fence)) ||
+      (point.value > metric.high && (index === points.length - 1 || point.value > metric.high + fence)));
+    delete metric.points;
   }
   return buckets;
+}
+
+function trendDomain(buckets, fields, latest, fullScale) {
+  if (fullScale) return [1, SCORE_MAX];
+  let min = Infinity, max = -Infinity;
+  const include = value => {
+    if (Number.isFinite(value)) {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+  };
+  for (const field of fields) {
+    for (const bucket of buckets) {
+      const metric = bucket.metrics[field];
+      if (!metric) continue;
+      include(metric.mean);
+      include(metric.rolling);
+      include(metric.low);
+      include(metric.high);
+      for (const point of metric.extremes) include(point.value);
+    }
+    include(latest?.[field]);
+  }
+  if (!Number.isFinite(min)) return [1, SCORE_MAX];
+  const padding = Math.max(.25, (max - min) * .05);
+  return [Math.max(1, Math.floor(min - padding)), Math.min(SCORE_MAX, Math.ceil(max + padding))];
 }
 
 function displayScores(record) {
@@ -607,7 +636,7 @@ function buildMonthlyMarkdown(month, records, { originalScale = false } = {}) {
   return lines.join("\n");
 }
 
-module.exports = { trendBuckets, trendDefaults, trendPeriod, trendTime, trendDate, TREND_DAY,
+module.exports = { trendBuckets, trendDefaults, trendDomain, trendPeriod, trendTime, trendDate, TREND_DAY,
   ALLOWED_EMOTIONS,
   ANALYSIS_SCHEMA,
   SCORE_FIELDS,
