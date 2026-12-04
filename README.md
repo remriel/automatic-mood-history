@@ -1,10 +1,18 @@
 # Automatic Mood History
 
-Explore mood, energy, connection, and intensity across dated notes in Obsidian Desktop. Local analysis works offline. Optional cloud analysis supports Groq, OpenAI, Anthropic Claude, Google Gemini, and DeepSeek.
+**See how your mood changes across the notes you already write.**
 
-![Desktop trend with four overlaid metrics, Shared Detail selected, and the latest values marked by rings](assets/plugin-trend.png)
+Automatic Mood History turns dated Markdown notes into a mood dashboard inside Obsidian Desktop. Compare mood, energy, connection, and intensity over time, then open a recorded day to see the scores and emotions behind the trend.
 
-The screenshots show fictional records rendered by the plugin in the desktop browser fixture.
+**[Download for Obsidian Desktop](https://github.com/remriel/automatic-mood-history/releases/latest)** · [Installation](#requirements-and-installation) · [Privacy](PRIVACY.md)
+
+![Shared Detail chart comparing mood, energy, connection and intensity across two weeks](assets/plugin-trend.png)
+
+- **Spot patterns at your own pace.** Start with two weeks, zoom out to a year, or choose your own dates. Show only the metrics you care about.
+- **Keep your journal in your vault.** Local analysis works offline without an API key. Cloud analysis is optional and runs only after you enable it.
+- **Choose what gets analyzed and saved.** Set folder rules, configure automatic scans, and use the dashboard alone or keep daily or monthly Markdown notes.
+
+*Screenshots show the current desktop interface with fictional journal entries.*
 
 ## Requirements and installation
 
@@ -16,15 +24,19 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 
 ## Explore your history
 
-1. Choose **Analysis scope** in the plugin settings. The default for new setups, **Scan all except excluded folders**, scans all eligible notes except those in listed folders. Choose **Include specific folders** to limit analysis to the folders you list. A blank include list pauses note analysis. A saved scope carries forward on upgrade. Each mode remembers its own list. Use one vault-relative folder per line. Rules include subfolders, and / matches only root-level notes. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date.
-2. Open **Automatic Mood History: Open mood history dashboard** from the command palette and select **Analyze changed**. Enable automatic analysis in settings if you want future changes picked up.
-3. Select a chart range or explore a day. Expand a month under **Day by day** to see summaries, scores, and source notes. Mood, energy, connection, and intensity use a 1–10 scale. Earlier 1–5 scores display as 1, 3, 6, 8, or 10 in the dashboard and refreshed monthly exports. The original values stay in saved history and recovery data. Days with insufficient evidence can appear in history without a plotted score.
+1. Open **Notes & analysis** in plugin settings and choose which folders to scan. Choose **Include specific folders** to restrict analysis to folders you list.
+2. Run **Automatic Mood History: Open mood history dashboard** from the command palette and select **Analyze changed**.
+3. Choose a chart range, then select a day to see its recorded scores and emotions. Expand a month under **Day by day** to read summaries and open the source notes.
 
-![Desktop history card with the scoring method, four scores, emotions, and a fictional summary](assets/plugin-daily-entry.png)
+![Recorded-day explorer with the date picker, four scores, and the emotions for the selected day](assets/plugin-daily-entry.png)
+
+Folder rules include subfolders. Enter one vault-relative folder per line and use / for notes in the vault root. A blank include list pauses analysis. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date.
 
 ## Customize the plugin
 
 Use the shortcuts at the top of Settings to jump to Notes & analysis, Dashboard, Cloud provider, or History & storage. Dashboard preferences set the opening range, scale, grouping, and rolling average. You can choose the chart height, visible series, and dashboard sections. Chart controls let you change the current view during use.
+
+![Dashboard settings with opening range, score scale, grouping, rolling average, and chart height controls](assets/plugin-settings.png)
 
 Notes & analysis controls the scan scope, filename dates, startup behavior, and analysis limits. Cloud provider groups credentials, consent, connection testing, and fallback retries. History & storage groups output, export, recovery, and reset.
 
@@ -35,6 +47,8 @@ Mood, Energy, Connection, and Intensity overlap on one chart. Mood and Energy ar
 Automatic grouping shows daily scores for 7 to 90 days, Monday-based weekly groups for 180 days and 1 year, and calendar months for All. Rolling average starts on Automatic. With Automatic, the 60- and 90-day views add a 7-calendar-day mean and the 1-year view adds a 30-calendar-day mean. Use **Custom** for your own dates, or set **Group by** and **Rolling average** independently.
 
 Rolling means use only scores within the selected dates. An aggregated rolling point ends on the last scored day for its metric in that period. Empty periods break the lines. Shaded bands show the middle 50% of grouped scores. Small dots preserve recorded extremes at their actual dates.
+
+Earlier 1–5 scores display on the 1–10 chart while their original values stay in saved history and recovery data. Days with insufficient evidence can appear in history without a chart point.
 
 Filter by **Scoring method** to compare the same analyzer, model, and original scale. Use **Explore period** and **Recorded date** for coverage, recorded scores, and emotions.
 
