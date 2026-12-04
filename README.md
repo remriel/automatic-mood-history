@@ -6,13 +6,13 @@ Automatic Mood History turns dated Markdown notes into a mood dashboard inside O
 
 **[Download for Obsidian Desktop](https://github.com/remriel/automatic-mood-history/releases/latest)** · [Installation](#requirements-and-installation) · [Privacy](PRIVACY.md)
 
-![All-history chart showing monthly trends for mood, energy, connection, and intensity across four years and 1,414 fictional entries](assets/plugin-trend.png)
+![Obsidian Desktop showing the 2022–2025 journal folders and four years of monthly mood, energy, connection, and intensity trends](assets/plugin-trend.png)
 
 - **Spot patterns at your own pace.** Start with two weeks, zoom out to a year, or choose your own dates. Show only the metrics you care about.
 - **Keep your journal in your vault.** Local analysis works offline without an API key. Cloud analysis is optional and runs only after you enable it.
 - **Choose what gets analyzed and saved.** Set folder rules, configure automatic scans, and use the dashboard alone or keep daily or monthly Markdown notes.
 
-*Screenshots show the current desktop interface with fictional journal entries.*
+*Captured in Obsidian Desktop with a demo vault of 1,414 fictional journal notes dated 2022–2025.*
 
 ## Requirements and installation
 
@@ -28,7 +28,7 @@ Use the Obsidian desktop app on Windows, macOS, or Linux, version 1.5.0 or later
 2. Run **Automatic Mood History: Open mood history dashboard** from the command palette and select **Analyze changed**.
 3. Choose a chart range, then select a day to see its recorded scores and emotions. Expand a month under **Day by day** to read summaries and open the source notes.
 
-![Recorded-day explorer with the date picker, four scores, and the emotions for the selected day](assets/plugin-daily-entry.png)
+![The demo vault beside the recorded-day explorer showing scores and emotions for December 31, 2025](assets/plugin-daily-entry.png)
 
 Folder rules include subfolders. Enter one vault-relative folder per line and use / for notes in the vault root. A blank include list pauses analysis. Notes with the same detected date contribute to one daily result. Undated filenames use the local creation date.
 
