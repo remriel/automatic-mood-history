@@ -1,3 +1,7 @@
+# Settings overhaul, 3.2.0
+
+Grouped existing controls by task, exposed analysis limits, added opening chart preferences and visibility controls, and added connection testing and monthly recovery actions. Browser coverage checks navigation, preference application, and narrow desktop layouts.
+
 # Overlaid desktop trend, 3.1.0
 
 Combined the four trend plots and retained the existing range, scale, grouping, and visibility controls. Added layout coverage for coincident scores and dashboard coverage for the new defaults and saved preferences. The synthetic README screenshot shows all four series enabled.

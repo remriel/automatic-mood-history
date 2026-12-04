@@ -61,7 +61,28 @@ const DASHBOARD_RANGES = [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 
 const DASHBOARD_RANGE_DAYS = DASHBOARD_RANGES.map(([, days]) => days);
 const DEFAULT_HIDDEN_CHART_SERIES = Object.freeze(["connectionScore", "intensityScore"]);
 
+const DASHBOARD_CHOICES = {
+  trendScale: { detail: "Shared Detail", full: "Full scale (1–10)" },
+  trendGrouping: { auto: "Automatic", day: "Day", week: "Week", month: "Month" },
+  trendRolling: { off: "Off", auto: "Automatic", days7: "7 days", days30: "30 days" },
+  trendHeight: { compact: "Compact", standard: "Standard", tall: "Tall" }
+};
+const DASHBOARD_SECTIONS = {
+  showSummary: "Summary cards", showEmotionRanking: "Emotion ranking",
+  showEmotionComposition: "Emotion composition", showDayExplorer: "Recorded-day explorer",
+  showHistory: "Day-by-day history"
+};
+const ANALYSIS_LIMITS = {
+  debounceMilliseconds: [250, 60000],
+  minimumCharacters: [1, 10000],
+  maxCharactersPerDay: [100, 200000]
+};
+
 const DEFAULT_SETTINGS = {
+  trendScale: "detail",
+  trendGrouping: "auto",
+  trendRolling: "auto",
+  trendHeight: "standard",
   provider: "groq",
   enableGroq: false,
   defaultRange: null,
@@ -303,7 +324,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     if (saved.defaultRange === null || DASHBOARD_RANGE_DAYS.includes(saved.defaultRange)) settings.defaultRange = saved.defaultRange;
     if (["skip", "mdy", "dmy"].includes(saved.numericDateOrder)) settings.numericDateOrder = saved.numericDateOrder;
     for (const key of ["enableGroq", "autoAnalyze", "analyzeOnStartup"]) settings[key] = saved[key] === true;
-    for (const [key, minimum, maximum] of [["debounceMilliseconds", 250, 60000], ["minimumCharacters", 1, 10000], ["maxCharactersPerDay", 100, 200000]]) {
+    for (const [key, choices] of Object.entries(DASHBOARD_CHOICES)) {
+      if (Object.hasOwn(choices, saved[key])) settings[key] = saved[key];
+    }
+    for (const key of Object.keys(DASHBOARD_SECTIONS)) settings[key] = saved[key] !== false;
+    for (const [key, [minimum, maximum]] of Object.entries(ANALYSIS_LIMITS)) {
       if (typeof saved[key] === "number" && Number.isFinite(saved[key])) settings[key] = Math.max(minimum, Math.min(maximum, Math.round(saved[key])));
     }
     if (PROVIDERS.has(saved.provider)) settings.provider = saved.provider;
@@ -806,6 +831,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       if (key === "folderScope" && !["include", "all"].includes(value)) throw new Error("Choose a valid analysis scope.");
       if (key === "numericDateOrder" && !["skip", "mdy", "dmy"].includes(value)) throw new Error("Choose a valid numeric date order.");
       if (key === "defaultRange" && value !== null && !DASHBOARD_RANGE_DAYS.includes(value)) throw new Error("Choose a valid dashboard range.");
+      if (Object.hasOwn(DASHBOARD_CHOICES, key) && !Object.hasOwn(DASHBOARD_CHOICES[key], value)) throw new Error("Choose a listed chart preference.");
+      if (Object.hasOwn(ANALYSIS_LIMITS, key)) {
+        const [min, max] = ANALYSIS_LIMITS[key];
+        if (!Number.isInteger(value) || value < min || value > max) throw new Error("Enter a whole number from " + min + " to " + max + ".");
+      }
       if (["includeFolders", "excludeFolders"].includes(key)) value = checkedFolderList(value);
       if (key === "outputFolder") value = vaultPath(value);
     } catch (error) {
@@ -2145,6 +2175,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       card.createDiv({ cls: "auto-mood-card-label", text: label });
       return { property, element: card.createDiv({ cls: "auto-mood-card-value" }) };
     });
+    cards.hidden = this.settings.showSummary === false;
     const emotionHost = wrapper.createDiv({ cls: "auto-mood-range-emotions" });
     const updateSummaryCards = (visibleRecords, range) => {
       for (const { property, element } of cardValues) {
@@ -2154,8 +2185,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       emotionHost.empty();
       const ranked = this.rankEmotions(visibleRecords);
       const palette = new Map(ranked.slice(0, COMPOSITION_EMOTION_LIMIT).map(([label]) => [label, this.emotionColor(label)]));
-      this.renderEmotionBars(emotionHost, ranked.slice(0, 8), palette);
-      this.renderEmotionComposition(emotionHost, visibleRecords, palette, range);
+      if (this.settings.showEmotionRanking !== false) this.renderEmotionBars(emotionHost, ranked.slice(0, 8), palette);
+      if (this.settings.showEmotionComposition !== false) this.renderEmotionComposition(emotionHost, visibleRecords, palette, range);
     };
     this.dashboardRangeStates ||= new WeakMap();
     let rangeState = this.dashboardRangeStates.get(element);
@@ -2167,9 +2198,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     if (timestampRecords.length) this.renderTrendChart(wrapper, complete, updateSummaryCards, rangeState, timestampRecords);
     else updateSummaryCards(complete);
     wrapper.appendChild(emotionHost);
-    this.renderHistoryCards(wrapper, [...timestampRecords, ...partitions.legacy.map(displayScores)]);
+    if (this.settings.showHistory !== false) this.renderHistoryCards(wrapper, [...timestampRecords, ...partitions.legacy.map(displayScores)]);
     const historical = partitions.previous.filter(record => record.dateBasis !== CURRENT_DATE_BASIS);
-    if (historical.length) {
+    if (historical.length && this.settings.showHistory !== false) {
       const archive = wrapper.createEl("details", { cls: "auto-mood-historical" });
       archive.createEl("summary", { text: `Previous grouping history (${historical.length})` });
       archive.createEl("p", { text: "These saved results use the previous creation-date grouping and are excluded from charts and averages. Analyze changed builds separate entries using detected dates." });
@@ -2270,6 +2301,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     };
     const aggregation = choice("Group by", [["auto","Automatic"],["day","Day"],["week","Week"],["month","Month"]]);
     const smoothing = choice("Rolling average", [["0","Off"],["auto","Automatic"],["7","7 days"],["30","30 days"]]);
+    aggregation.value = rangeState.grouping ?? this.settings.trendGrouping ?? DEFAULT_SETTINGS.trendGrouping;
+    const rollingOptions = { off: "0", auto: "auto", days7: "7", days30: "30" };
+    smoothing.value = rangeState.rolling ?? rollingOptions[this.settings.trendRolling ?? DEFAULT_SETTINGS.trendRolling];
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])]);
     section.createEl("p", { text: "Analyzers and models can score the same writing differently. Legacy 1–5 scores are mapped to 1–10 for display. Filter by scoring method to compare like with like." });
     let bounds, shown, buckets, unit, rolling, insufficient, excluded, latest;
@@ -2372,6 +2406,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const coverage = section.createEl("p", { cls: "auto-mood-chart-range", attr: { "aria-live": "polite" } });
     let pickerBucket;
     const explorer = section.createDiv({ cls: "auto-mood-explorer" });
+    explorer.hidden = this.settings.showDayExplorer === false;
     const header = explorer.createDiv({ cls: "auto-mood-explorer-header" });
     const heading = header.createDiv({ cls: "auto-mood-explorer-heading" });
     heading.createEl("h4", { text: "Explore a recorded day" });
@@ -2395,13 +2430,13 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       if (pickerRecords === shown && pickerBucket === bucket) return;
       if (pickerRecords !== shown) {
         period.empty();
-        periodLabel.hidden = unit === "day" || !buckets.length;
+        periodLabel.hidden = explorer.hidden || unit === "day" || !buckets.length;
         if (!periodLabel.hidden) for (const item of buckets) period.createEl("option", { text: trendDate(item.start) + " to " + trendDate(item.end), attr: { value: String(item.start) } });
       }
       pickerRecords = shown;
       pickerBucket = bucket;
       if (bucket) period.value = String(bucket.start);
-      coverage.hidden = !bucket;
+      coverage.hidden = explorer.hidden || !bucket;
       coverage.setText(bucket ? series.map(([label,key]) => label + ": " + (bucket.metrics[key]?.count || 0) + "/" + ((bucket.end-bucket.start)/TREND_DAY+1) + " days").join(" · ") : "");
       dateSelect.empty();
       const index = bucket ? shown.findIndex(record => record.date === bucket.days[0]) : 0;
@@ -2467,7 +2502,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       const hidden = new Set(this.hiddenTrendSeries);
       const active = series.filter(([, property]) => !hidden.has(property));
-      const fullScale = Boolean(rangeState.fullScale);
+      const fullScale = rangeState.fullScale ?? (this.settings.trendScale === "full");
       const activeFields = active.map(([, property]) => property);
       const [min, max] = trendDomain(buckets, activeFields, latest, fullScale);
       const hasScores = activeFields.some(property => buckets.some(bucket => bucket.metrics[property]));
@@ -2487,7 +2522,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         this.updateChartSeriesVisibility();
         return;
       }
-      const plotHeight = 220;
+      const plotHeight = { compact: 150, standard: 220, tall: 320 }[this.settings.trendHeight] ?? 220;
       const height = plotHeight + 52;
       const left = 32;
       const right = 14;
@@ -2567,6 +2602,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     };
     redraw = () => draw(chart.clientWidth || previousWidth || 640);
     for (const select of [aggregation, smoothing, source]) select.addEventListener("change", () => {
+      if (select === aggregation) rangeState.grouping = aggregation.value;
+      if (select === smoothing) rangeState.rolling = smoothing.value;
       refresh(); selected = shown.length - 1; redraw();
     });
     const chartView = this.chartSeriesViews.get(svg);
@@ -2838,7 +2875,102 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     containerEl.createEl("p", {
       text: "Markdown notes use detected filename dates, or their creation date when undated. Choose which folders to analyze. New setups scan all eligible notes except in excluded folders. Local analysis works offline in Obsidian Desktop. Cloud analysis is optional."
     });
-    new Setting(containerEl)
+    const nav = containerEl.createEl("nav", { cls: "auto-mood-settings-nav", attr: { "aria-label": "Settings sections" } });
+    const section = label => {
+      const panel = containerEl.createEl("section", { cls: "auto-mood-settings-section", attr: { "aria-label": label } });
+      const heading = panel.createEl("h3", { text: label, attr: { tabindex: "-1" } });
+      const jump = nav.createEl("button", { text: label, attr: { type: "button" } });
+      jump.addEventListener("click", () => {
+        heading.focus();
+        heading.scrollIntoView({ block: "start" });
+      });
+      return panel;
+    };
+    const notes = section("Notes & analysis");
+    const updateScopeEditors = () => {
+      const scanAll = this.plugin.settings.folderScope === "all";
+      includeEditor.settingEl.hidden = scanAll;
+      excludeEditor.settingEl.hidden = !scanAll;
+    };
+    new Setting(notes)
+      .setName("Analysis scope")
+      .addDropdown(dropdown => dropdown
+        .addOptions({ include: "Include specific folders", all: "Scan all except excluded folders" })
+        .setValue(this.plugin.settings.folderScope)
+        .onChange(async value => {
+          await this.plugin.updateSetting("folderScope", value);
+          updateScopeEditors();
+        }));
+    const includeEditor = new Setting(notes)
+      .setClass("auto-mood-setting-stacked")
+      .setName("Include folders")
+      .setDesc("Enter one vault-relative folder per line. Subfolders are included automatically. Use / for notes directly at the vault root. A blank list pauses note analysis.")
+      .addTextArea((area) => area
+        .setPlaceholder("Journal\nDaily Notes")
+        .setValue(this.plugin.settings.includeFolders.join("\n"))
+        .onChange(async (value) => {
+          await this.plugin.updateFolderFilter("includeFolders", value);
+        }));
+    const excludeEditor = new Setting(notes)
+      .setClass("auto-mood-setting-stacked")
+      .setName("Exclude folders")
+      .setDesc("Enter one vault-relative folder per line. Exclusions include subfolders. Use / for notes directly at the vault root. A blank list scans every eligible folder.")
+      .addTextArea((area) => area
+        .setPlaceholder("Work\nPrivate")
+        .setValue(this.plugin.settings.excludeFolders.join("\n"))
+        .onChange(async (value) => {
+          await this.plugin.updateFolderFilter("excludeFolders", value);
+        }));
+    updateScopeEditors();
+    notes.createEl("p", {
+      text: "Folder changes apply to future scans and reanalysis. Saved history is preserved; Analyze changed recalculates eligible dates. Remove older entries manually if you want to delete their previous results."
+    });
+    new Setting(notes)
+      .setName("Ambiguous numeric dates")
+      .setDesc("For filenames such as 03-04-2024. Unambiguous dates and written month names work in either order. After changing this, run Analyze changed notes to regroup affected days.")
+      .addDropdown(dropdown => dropdown.addOptions({ skip: "Skip ambiguous dates", mdy: "Month–day–year", dmy: "Day–month–year" })
+        .setValue(this.plugin.settings.numericDateOrder || "skip").onChange(async value => { await this.plugin.updateSetting("numericDateOrder", value); }));
+    new Setting(notes)
+      .setName("Analyze note changes automatically")
+      .setDesc("Reanalyze the note's detected-date group after any included note changes.")
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.autoAnalyze)
+        .onChange(async (value) => {
+          await this.plugin.updateSetting("autoAnalyze", value);
+        }));
+    new Setting(notes)
+      .setName("Analyze on startup")
+      .setDesc("Check all detected-date groups after Obsidian starts. Unchanged source hashes are skipped.")
+      .addToggle((toggle) => toggle
+        .setValue(this.plugin.settings.analyzeOnStartup)
+        .onChange(async (value) => {
+          await this.plugin.updateSetting("analyzeOnStartup", value);
+        }));
+    new Setting(notes)
+      .setName("Analyze changed notes now")
+      .addButton((button) => button.setButtonText("Run").setCta().onClick(() => {
+        void this.plugin.analyzeAll({ force: false, forceGroq: false });
+      }));
+    const limits = notes.createEl("details");
+    limits.createEl("summary", { text: "Advanced analysis limits" });
+    for (const [name, key] of [["Wait after edits (ms)", "debounceMilliseconds"], ["Minimum characters", "minimumCharacters"], ["Maximum characters per day", "maxCharactersPerDay"]]) {
+      const [min, max] = ANALYSIS_LIMITS[key];
+      new Setting(limits).setName(name).setDesc("Whole number from " + min + " to " + max + ".")
+        .addText(control => {
+          const input = control.inputEl;
+          input.type = "number";
+          input.min = String(min);
+          input.max = String(max);
+          input.value = String(this.plugin.settings[key] ?? DEFAULT_SETTINGS[key]);
+          input.setAttribute("aria-label", name);
+          input.addEventListener("change", async () => {
+            await this.plugin.updateSetting(key, input.value === "" ? NaN : Number(input.value));
+            input.value = String(this.plugin.settings[key]);
+          });
+        });
+    }
+    const display = section("Dashboard");
+    new Setting(display)
       .setName("Default dashboard range")
       .setDesc("Choose the range when opening the dashboard. Last used remembers your previous preset or custom dates.")
       .addDropdown(dropdown => dropdown.addOptions({
@@ -2846,42 +2978,25 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
         days90: "90 days", days180: "180 days", days365: "1 year", days0: "All"
       }).setValue(this.plugin.settings.defaultRange == null ? "last" : `days${this.plugin.settings.defaultRange}`)
         .onChange(async value => { await this.plugin.updateSetting("defaultRange", value === "last" ? null : Number(value.slice(4))); }));
-    new Setting(containerEl)
-      .setName("Markdown history output")
-      .setDesc("Monthly is the default and keeps one readable note per month with recovery records. Use Export months for existing history. Dashboard only creates no entry notes. Existing daily notes are preserved; Bases needs daily notes.")
-      .addDropdown(dropdown => dropdown.addOptions({ daily: "Daily notes", monthly: "Monthly notes (recommended)", none: "Dashboard only" })
-        .setValue(this.plugin.entryOutput).onChange(async value => {
-          const saved = await this.plugin.updateSetting("entryOutput", value);
-          dropdown.setValue(this.plugin.entryOutput);
-          if (saved && value === "monthly") {
-            try { new Notice(await this.plugin.exportMonthlyHistory()); }
-            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
-          }
-          if (saved && value === "daily") {
-            try { await this.plugin.exportDailyHistory(); new Notice("Automatic Mood History: daily history exported. Existing notes were preserved."); }
-            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
-          }
-          if (saved && value === "none") {
-            try { await this.plugin.ensureSupportFiles(); }
-            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
-          }
+    for (const [name, key] of [["Opening score scale", "trendScale"], ["Opening grouping", "trendGrouping"], ["Opening rolling average", "trendRolling"], ["Chart height", "trendHeight"]]) {
+      new Setting(display).setName(name).addDropdown(dropdown => dropdown.addOptions(DASHBOARD_CHOICES[key])
+        .setValue(this.plugin.settings[key] ?? DEFAULT_SETTINGS[key]).onChange(value => this.plugin.updateSetting(key, value)));
+    }
+    for (const [label, property] of [["Mood", "moodScore"], ["Energy", "energyScore"], ["Connection", "connectionScore"], ["Intensity", "intensityScore"]]) {
+      new Setting(display).setName("Show " + label + " in trend")
+        .addToggle(toggle => toggle.setValue(!this.plugin.hiddenTrendSeries.includes(property)).onChange(async visible => {
+          const hidden = this.plugin.hiddenTrendSeries.filter(value => value !== property);
+          if (!visible) hidden.push(property);
+          await this.plugin.updateSetting("hiddenChartSeries", hidden);
         }));
-    new Setting(containerEl)
-      .setName("Refresh monthly exports")
-      .setDesc("Write already analyzed days to the Months folder. To add recent days, run Analyze changed notes now. Include the Months folder and plugin data in your backups; verify your sync service includes both.")
-      .addButton(button => button.setButtonText("Export months").onClick(async () => {
-        button.setDisabled(true).setButtonText("Exporting...");
-        try { new Notice(await this.plugin.exportMonthlyHistory(), 9000); }
-        catch (error) { new Notice(error.message, 12000); }
-        finally { button.setDisabled(false).setButtonText("Export months"); }
-      }));
-    new Setting(containerEl)
-      .setName("Ambiguous numeric dates")
-      .setDesc("For filenames such as 03-04-2024. Unambiguous dates and written month names work in either order. After changing this, run Analyze changed notes to regroup affected days.")
-      .addDropdown(dropdown => dropdown.addOptions({ skip: "Skip ambiguous dates", mdy: "Month–day–year", dmy: "Day–month–year" })
-        .setValue(this.plugin.settings.numericDateOrder || "skip").onChange(async value => { await this.plugin.updateSetting("numericDateOrder", value); }));
+    }
+    for (const [key, name] of Object.entries(DASHBOARD_SECTIONS)) {
+      new Setting(display).setName("Show " + name.toLowerCase()).addToggle(toggle => toggle
+        .setValue(this.plugin.settings[key] !== false).onChange(value => this.plugin.updateSetting(key, value)));
+    }
+    const cloud = section("Cloud provider");
     const provider = this.plugin.provider;
-    new Setting(containerEl)
+    new Setting(cloud)
       .setName("API provider")
       .setDesc("Switching providers turns off cloud analysis until you enable it for the selected service.")
       .addDropdown(dropdown => dropdown.addOptions(Object.fromEntries([...PROVIDERS].map(([id, item]) => [id, item.name])))
@@ -2891,7 +3006,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
           await saving;
         }));
     let keyInput;
-    const keySetting = new Setting(containerEl)
+    const keySetting = new Setting(cloud)
       .setName(`${provider.name} API key`)
       .setDesc(`Save to Obsidian secret storage (requires Obsidian 1.11.4+). The key is never saved in plugin data or notes. Desktop ${provider.env} takes precedence. Saving a key does not enable ${provider.name} or send notes.`)
       .addText(text => {
@@ -2922,7 +3037,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
     if (typeof this.plugin.app?.secretStorage?.setSecret !== "function") {
       keySetting.setDesc(`Update to Obsidian 1.11.4 or newer to save a ${provider.name} key in Obsidian. Local analysis works without a key. You can also set ${provider.env}.`);
     }
-    new Setting(containerEl)
+    new Setting(cloud)
       .setName(`Enable ${provider.name} analysis`)
       .setDesc(`Only text from notes allowed by folder rules is sent to ${provider.name}. When ${provider.name} is off, fails or is paused, Morning Pages fallback scores new or changed writing. This setting is off by default.`)
       .addToggle((toggle) => toggle
@@ -2930,7 +3045,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
         .onChange(async (value) => {
           await this.plugin.updateSetting("enableGroq", value);
         }));
-    new Setting(containerEl)
+    new Setting(cloud)
       .setName(`${provider.name} model`)
       .setDesc("Enter a model ID available to your API account.")
       .addText((text) => text
@@ -2938,77 +3053,53 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
         .onChange(async (value) => {
           await this.plugin.updateSetting("model", value.trim() || provider.model);
         }));
-    new Setting(containerEl)
-      .setName("Output folder")
-      .setDesc("A nonempty vault-relative folder for generated history files.")
-      .addText((text) => text.setValue(typeof this.plugin.settings.outputFolder === "string" ? this.plugin.settings.outputFolder : "")
-        .onChange(async value => { await this.plugin.updateSetting("outputFolder", value); }));
-    const updateScopeEditors = () => {
-      const scanAll = this.plugin.settings.folderScope === "all";
-      includeEditor.settingEl.hidden = scanAll;
-      excludeEditor.settingEl.hidden = !scanAll;
-    };
-    new Setting(containerEl)
-      .setName("Analysis scope")
-      .addDropdown(dropdown => dropdown
-        .addOptions({ include: "Include specific folders", all: "Scan all except excluded folders" })
-        .setValue(this.plugin.settings.folderScope)
-        .onChange(async value => {
-          await this.plugin.updateSetting("folderScope", value);
-          updateScopeEditors();
-        }));
-    const includeEditor = new Setting(containerEl)
-      .setClass("auto-mood-setting-stacked")
-      .setName("Include folders")
-      .setDesc("Enter one vault-relative folder per line. Subfolders are included automatically. Use / for notes directly at the vault root. A blank list pauses note analysis.")
-      .addTextArea((area) => area
-        .setPlaceholder("Journal\nDaily Notes")
-        .setValue(this.plugin.settings.includeFolders.join("\n"))
-        .onChange(async (value) => {
-          await this.plugin.updateFolderFilter("includeFolders", value);
-        }));
-    const excludeEditor = new Setting(containerEl)
-      .setClass("auto-mood-setting-stacked")
-      .setName("Exclude folders")
-      .setDesc("Enter one vault-relative folder per line. Exclusions include subfolders. Use / for notes directly at the vault root. A blank list scans every eligible folder.")
-      .addTextArea((area) => area
-        .setPlaceholder("Work\nPrivate")
-        .setValue(this.plugin.settings.excludeFolders.join("\n"))
-        .onChange(async (value) => {
-          await this.plugin.updateFolderFilter("excludeFolders", value);
-        }));
-    updateScopeEditors();
-    containerEl.createEl("p", {
-      text: "Folder changes apply to future scans and reanalysis. Saved history is preserved; Analyze changed recalculates eligible dates. Remove older entries manually if you want to delete their previous results."
-    });
-    new Setting(containerEl)
-      .setName("Analyze note changes automatically")
-      .setDesc("Reanalyze the note's detected-date group after any included note changes.")
-      .addToggle((toggle) => toggle
-        .setValue(this.plugin.settings.autoAnalyze)
-        .onChange(async (value) => {
-          await this.plugin.updateSetting("autoAnalyze", value);
-        }));
-    new Setting(containerEl)
-      .setName("Analyze on startup")
-      .setDesc("Check all detected-date groups after Obsidian starts. Unchanged source hashes are skipped.")
-      .addToggle((toggle) => toggle
-        .setValue(this.plugin.settings.analyzeOnStartup)
-        .onChange(async (value) => {
-          await this.plugin.updateSetting("analyzeOnStartup", value);
-        }));
-    new Setting(containerEl)
-      .setName("Analyze changed notes now")
-      .addButton((button) => button.setButtonText("Run").setCta().onClick(() => {
-        void this.plugin.analyzeAll({ force: false, forceGroq: false });
-      }));
-    new Setting(containerEl)
+    new Setting(cloud)
       .setName(`Retry fallback entries with ${provider.name}`)
       .setDesc(`Retry saved fallback results, including legacy entries using their original source notes. Successful cloud results are not rerun; missing sources and failed retries keep the existing result.`)
       .addButton((button) => button.setButtonText("Retry fallbacks").onClick(() => {
         void this.plugin.recoverFallbacksWithGroq();
       }));
-    new Setting(containerEl)
+    const history = section("History & storage");
+    new Setting(history)
+      .setName("Markdown history output")
+      .setDesc("Monthly is the default and keeps one readable note per month with recovery records. Use Export months for existing history. Dashboard only creates no entry notes. Existing daily notes are preserved; Bases needs daily notes.")
+      .addDropdown(dropdown => dropdown.addOptions({ daily: "Daily notes", monthly: "Monthly notes (recommended)", none: "Dashboard only" })
+        .setValue(this.plugin.entryOutput).onChange(async value => {
+          const saved = await this.plugin.updateSetting("entryOutput", value);
+          dropdown.setValue(this.plugin.entryOutput);
+          if (saved && value === "monthly") {
+            try { new Notice(await this.plugin.exportMonthlyHistory()); }
+            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
+          }
+          if (saved && value === "daily") {
+            try { await this.plugin.exportDailyHistory(); new Notice("Automatic Mood History: daily history exported. Existing notes were preserved."); }
+            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
+          }
+          if (saved && value === "none") {
+            try { await this.plugin.ensureSupportFiles(); }
+            catch (error) { new Notice(`Automatic Mood History: ${error.message}`, 9000); }
+          }
+        }));
+    new Setting(history)
+      .setName("Refresh monthly exports")
+      .setDesc("Write already analyzed days to the Months folder. To add recent days, run Analyze changed notes now. Include the Months folder and plugin data in your backups; verify your sync service includes both.")
+      .addButton(button => button.setButtonText("Export months").onClick(async () => {
+        button.setDisabled(true).setButtonText("Exporting...");
+        try { new Notice(await this.plugin.exportMonthlyHistory(), 9000); }
+        catch (error) { new Notice(error.message, 12000); }
+        finally { button.setDisabled(false).setButtonText("Export months"); }
+      }));
+    new Setting(history)
+      .setName("Output folder")
+      .setDesc("A nonempty vault-relative folder for generated history files.")
+      .addText((text) => text.setValue(typeof this.plugin.settings.outputFolder === "string" ? this.plugin.settings.outputFolder : "")
+        .onChange(async value => { await this.plugin.updateSetting("outputFolder", value); }));
+    new Setting(history).setName("Restore from monthly notes")
+      .setDesc("Recover saved records from existing monthly exports.")
+      .addButton(button => button.setButtonText("Restore history").onClick(() => {
+        void this.plugin.restoreMonthlyHistoryWithNotice();
+      }));
+    new Setting(history)
       .setName("Reset mood history")
       .setDesc("Clear all saved mood entries and rescan every note in your current analysis scope. Your settings, source notes and existing Markdown exports are kept.")
       .addButton((button) => button.setButtonText("Reset and rescan").onClick(async () => {

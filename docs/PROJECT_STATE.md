@@ -1,3 +1,7 @@
+# RESUME HERE - Organized settings, 3.2.0
+
+The Settings tab has keyboard-accessible section shortcuts. Validated opening chart preferences and dashboard visibility are stored in plugin settings. Temporary grouping, rolling and scale selections stay with the open dashboard. The chart opens on Automatic grouping and averaging and All methods unless its opening grouping or rolling preference is customized.
+
 # RESUME HERE - Overlaid desktop trend
 
 The chart draws Mood, Energy, Connection, and Intensity over one date axis and one score axis. Shared Detail uses the visible series and Full scale fixes the bounds at 1–10. Bands sit behind all traces. The recorded-day explorer displays exact scores.

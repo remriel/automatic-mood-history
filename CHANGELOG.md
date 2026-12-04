@@ -1,3 +1,8 @@
+# 3.2.0
+
+- Organize settings by task and add chart, dashboard, and analysis preferences.
+- Restore Automatic rolling averages by default. Automatic grouping and All methods remain the opening choices.
+
 # 3.1.2
 
 - Default the trend chart rolling average to Off.
