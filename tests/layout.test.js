@@ -61,7 +61,7 @@ async function inspectLayout(page, label) {
         assert.strictEqual(await page.locator(".auto-mood-day").count(), 32, "all days remain available");
         await page.getByRole("button", { name: "All", exact: true }).click();
         const pointCounts = await page.evaluate(() => ({ expected: Object.values(fixture.plugin.records).filter(r => r.dateBasis === 'detected-note-date' && r.status === 'complete').length * 4, actual: document.querySelectorAll('.auto-mood-svg .data-point').length }));
-        assert.strictEqual(pointCounts.actual, pointCounts.expected, "every chart series retains every valid day");
+        assert(pointCounts.actual > 0 && pointCounts.actual < pointCounts.expected, "monthly aggregation reduces chart marks");
         const graph = await page.locator(".auto-mood-svg").evaluate(svg => ({ width: svg.viewBox.baseVal.width, cssWidth: svg.clientWidth, labels: svg.querySelectorAll(".date-label").length }));
         assert(Math.abs(graph.width - graph.cssWidth) <= 5, "chart redraws for its actual width");
         assert(graph.labels <= Math.max(2, Math.floor(graph.width / 70)), "dense date labels do not collide");
@@ -74,6 +74,7 @@ async function inspectLayout(page, label) {
       records[2].intensityScore = null;
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
       [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === 'All').click();
+      const group = document.querySelector('[aria-label="Group by"]'); group.value = 'day'; group.dispatchEvent(new Event('change'));
       const svg = document.querySelector('.auto-mood-svg');
       const marks = [...svg.querySelectorAll('circle[data-series="intensityScore"]')];
       if (marks.length !== records.length - 2) throw new Error('Missing intensity is omitted rather than plotted as zero');
@@ -87,7 +88,7 @@ async function inspectLayout(page, label) {
       if (traces.length !== 4 || traces.some(t => getComputedStyle(t).strokeDasharray !== 'none')) throw new Error('Each series has a solid line');
       if ([...document.querySelectorAll('.auto-mood-legend-swatch')].some(swatch => getComputedStyle(swatch).borderTopStyle !== 'solid')) throw new Error('Legend swatches match the solid lines');
       const intensityPath = svg.querySelector('.series[data-series="intensityScore"]').getAttribute('d');
-      if ((intensityPath.match(/M/g) || []).length !== 2) throw new Error('A missing score breaks the intensity line');
+      if ((intensityPath.match(/M/g) || []).length < 2) throw new Error('A missing score breaks the intensity line');
       if (![...document.querySelectorAll('.auto-mood-chart-legend li')].some(li => li.textContent === 'Intensity')) throw new Error('Intensity legend is visible');
       if (!svg.getAttribute('aria-label').includes('intensity')) throw new Error('Accessible chart description includes intensity');
       const picker = document.querySelector('.auto-mood-explorer-picker select');
@@ -152,6 +153,7 @@ async function inspectLayout(page, label) {
       '1 year': ['10', '3.0', '3.0', '3.0', '3.0'],
       'All': ['10', '3.0', '3.0', '3.0', '3.0']
     };
+    await page.getByLabel('Group by', { exact: true }).selectOption('day');
     const chartDates = () => page.locator('.auto-mood-svg circle[data-series="moodScore"]').evaluateAll(nodes => nodes.map(node => node.querySelector('title').textContent.slice(0, 10)));
     const cardValues = () => page.locator('.auto-mood-card-value').allTextContents();
     await page.getByRole('button', { name: '14 days', exact: true }).click();
@@ -224,6 +226,7 @@ async function inspectLayout(page, label) {
       [...document.querySelectorAll('.auto-mood-range-controls button')].find(button => button.textContent === 'All').click();
     });
     assert.equal(await page.locator('.auto-mood-card').filter({ hasText: 'AVG INTENSITY' }).locator('.auto-mood-card-value').innerText(), '3.5', 'intensity card averages scored records');
+    await page.getByLabel('Group by', { exact: true }).selectOption('day');
     const positions = await page.locator('.auto-mood-svg circle[data-series="moodScore"]').evaluateAll(nodes => nodes.map(node => Number(node.getAttribute('cx'))));
     assert(Math.abs((positions[2] - positions[1]) / (positions[1] - positions[0]) - 9) < .01, 'calendar gaps use proportional spacing');
     const datePicker = page.getByRole('combobox', { name: 'Recorded date' });

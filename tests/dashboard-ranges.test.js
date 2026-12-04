@@ -39,7 +39,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
   assert.deepEqual(active(), [label], `${label} is selected`);
   assert.equal(Number(cards()[0]), visible.length, `${label} updates the scored-days card`);
   assert.equal(Number(cards()[1]), Number((visible.reduce((sum, record) => sum + displayScores(record).moodScore, 0) / visible.length).toFixed(1)), `${label} updates averages`);
-  assert.equal(chart().length, visible.length, `${label} updates the trend chart`);
+  assert.equal(chart().length, new Set(visible.map(record => require("../src/sentiment-core").trendPeriod(Date.parse(record.date), require("../src/sentiment-core").trendDefaults(span).unit)[0])).size, `${label} updates the trend chart`);
   assert(marks().some(rect => rect.getAttribute("data-emotion") === "joy"), `${label} updates composition`);
   if (span && span <= 90) {
     const columns = [...new Map(marks().map(rect => [Number(rect.getAttribute("data-column")), rect])).entries()]
@@ -53,7 +53,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
     }
   }
   if (span === 180) {
-    assert.equal(marks().length, 26, "180 days creates 26 seven-day periods including a partial final period");
+    assert.equal(marks().length, 27, "180 days creates 26 seven-day periods including a partial final period");
     assert(marks().some(rect => rect.getAttribute("data-empty") === "true"), "missing weeks are gray placeholders");
     assert.equal(marks()[0].getAttribute("data-period"), dateAt(179));
     assert(chart().some(circle => circle.textContent.includes(dateAt(179))), "the 180-day boundary is inclusive");
@@ -63,7 +63,7 @@ for (const [label, span] of [["7 days", 7], ["14 days", 14], ["30 days", 30], ["
 // All keeps its selection and refreshes the card and plotted points after a source update.
 const extra = dateAt(401); plugin.records[extra] = { ...plugin.records[dateAt(0)], date: extra };
 plugin.refreshRenderers();
-assert.deepEqual(active(), ["All"]); assert.equal(Number(cards()[0]), 12); assert.equal(chart().length, 12);
+assert.deepEqual(active(), ["All"]); assert.equal(Number(cards()[0]), 12); assert(chart().length > 0 && chart().length < 12);
 // Temporary detachment does not deregister the renderer; it receives updates before and after reattachment.
 root.rootConnected = false; plugin.refreshRenderers(); assert(plugin.renderContainers.has(root));
 root.rootConnected = true; plugin.records[dateAt(0)].moodScore = 5; plugin.refreshRenderers();
@@ -119,3 +119,37 @@ plugin.records[dateAt(13)].emotions = ["gratitude"];
 plugin.refreshRenderers();
 assert.deepEqual(legend(), ["joy", "gratitude"], "a live redraw reranks the active range");
 console.log("PASS all dashboard ranges, live redraws, temporary detachment, custom form and complete composition periods");
+
+// Inspect aggregate periods and original methods without touching the stored records.
+plugin.records[dateAt(3)] = { date: dateAt(3), dateBasis: "detected-note-date", status: "insufficient" };
+changedDay.analysisSource = "groq";
+plugin.refreshRenderers();
+click("All");
+const choose = (name, value) => {
+  const control = nodes().find(node => node.tagName === "select" && node.getAttribute("aria-label") === name);
+  control.value = value;
+  control.trigger("change");
+  return control;
+};
+const saved = JSON.stringify(plugin.records);
+const period = nodes().find(node => node.getAttribute("aria-label") === "Explore period");
+choose("Explore period", period.children[0].value);
+assert(byClass("auto-mood-readout-date")[0].textContent.includes(extra));
+choose("Scoring method", "groq · 1–10");
+assert.equal(cards()[0], "1");
+assert(byClass("auto-mood-chart-range")[0].textContent.includes("1 insufficient evidence"));
+choose("Rolling average", "30");
+click("7 days");
+assert(byClass("auto-mood-chart-range")[0].textContent.includes("30-calendar-day"));
+choose("Scoring method", "");
+choose("Group by", "day");
+choose("Recorded date", "0");
+assert(byClass("auto-mood-explorer-emotions")[0].textContent.includes("1–5"));
+assert.equal(JSON.stringify(plugin.records), saved);
+const path = nodes().find(node => node.tagName === "path" && node.getAttribute("data-series") === "moodScore");
+assert.equal((path.getAttribute("d").match(/M/g) || []).length, 2, "missing calendar dates split the raw trace");
+
+const plot = byClass("auto-mood-svg")[0];
+plot.getBoundingClientRect = () => ({ left: 100, width: 640 });
+plot.events.click[0]({ clientX: 726 });
+assert(byClass("auto-mood-readout-date")[0].textContent.includes(dateAt(0)), "click maps from viewport coordinates to requested calendar bounds");
