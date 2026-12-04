@@ -690,14 +690,19 @@
 /* Trend controls and the selected-day detail work in narrow desktop panes. */
 .auto-mood-range-controls,
 .auto-mood-scale-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0 0 12px; }
+.auto-mood-range-controls { align-items: center; }
+.auto-mood-range-controls label,
+.auto-mood-range-navigation { display: inline-flex; align-items: center; gap: 6px; }
+.auto-mood-range-controls select { min-height: 31px; max-width: 100%; }
+.auto-mood-range-navigation button:disabled { cursor: default; opacity: .45; }
 .auto-mood-range-controls button,
 .auto-mood-scale-controls button {
   min-height: 31px; height: auto; padding: 5px 8px; border: 2px solid var(--amh-frame);
   border-radius: 0; background: var(--amh-surface); color: var(--amh-text);
   font: inherit; font-size: .65rem; font-weight: 800; cursor: pointer;
 }
-.auto-mood-range-controls button[aria-pressed="true"],
 .auto-mood-scale-controls button[aria-pressed="true"] { background: var(--amh-yellow); color: var(--amh-on-accent); box-shadow: 3px 3px 0 var(--amh-shadow); }
+.auto-mood-range-controls select:focus-visible,
 .auto-mood-range-controls button:focus-visible,
 .auto-mood-scale-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
 .auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }

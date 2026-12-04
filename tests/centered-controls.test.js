@@ -26,7 +26,7 @@ const { fixtureHTML } = require("./layout-fixture");
           return [style.minHeight, style.fontSize, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
         };
         return {
-          ranges: centeredRows('.auto-mood-range-controls', '.auto-mood-range-controls button'),
+          ranges: centeredRows('.auto-mood-range-controls', '.auto-mood-range-controls label, .auto-mood-range-navigation'),
           series: centeredRows('.auto-mood-chart-legend', '.auto-mood-chart-legend li'),
           actions: centeredRows('.auto-mood-toolbar', '.auto-mood-actions button'),
           styles: ['.auto-mood-range-controls button', '.auto-mood-series-toggle', '.auto-mood-actions button'].map(buttonStyle)
@@ -34,7 +34,7 @@ const { fixtureHTML } = require("./layout-fixture");
       });
       for (const name of ['ranges', 'series', 'actions']) assert(layout[name].every(offset => offset <= 2), `${width}px ${largeText ? '200%' : '100%'}: ${name} rows are centered`);
       for (const style of layout.styles.slice(1)) assert.deepEqual(style, layout.styles[0], `${width}px: buttons share the range controls' dimensions`);
-      await page.getByRole('button', { name: 'Custom', exact: true }).click();
+      await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
       const custom = await page.locator('.auto-mood-custom-range button').evaluate(el => {
         const style = getComputedStyle(el); return [style.minHeight, style.fontSize, style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft];
       });

@@ -1,3 +1,7 @@
+# 3.2.3
+
+- Replace the Trend range buttons with a Date range dropdown and arrows that move by one selected period.
+
 # 3.2.2
 
 - Add a Year–month–day option for ambiguous numeric filenames.
