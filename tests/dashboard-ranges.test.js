@@ -206,8 +206,8 @@ const path = nodes().find(node => node.tagName === "path" && node.getAttribute("
 assert.equal((path.getAttribute("d").match(/M/g) || []).length, 2, "missing calendar dates split the raw trace");
 
 const plot = byClass("auto-mood-svg")[0];
-plot.getBoundingClientRect = () => ({ left: 100, width: 640 });
-plot.events.click[0]({ clientX: 726 });
+plot.getBoundingClientRect = () => ({ left: 100, top: 50, width: 640, height: 272 });
+plot.events.click[0]({ clientX: 726, clientY: 100 });
 assert(byClass("auto-mood-readout-date")[0].textContent.includes(dateAt(0)), "click maps from viewport coordinates to requested calendar bounds");
 
 // Keep the detail scale stable across the explorer and include only visible, in-range scores.

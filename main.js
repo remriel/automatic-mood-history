@@ -3394,9 +3394,10 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   updateChartSeriesVisibility() {
     const hidden = new Set(this.hiddenTrendSeries);
     for (const [svg, view] of this.chartSeriesViews || []) {
-      for (const { button, property } of view.controls) {
+      for (const { button, label, property } of view.controls) {
         const visible = !hidden.has(property);
         button.setAttribute("aria-pressed", String(visible));
+        button.setAttribute("title", `${visible ? "Hide" : "Show"} ${label.toLowerCase()}`);
         button.setAttribute("aria-disabled", String(Boolean(this.savingChartVisibility)));
       }
       for (const mark of svg.querySelectorAll("[data-series]")) {
@@ -3467,7 +3468,16 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       updateSummaryCards(shown, { ...bounds, unit, unscoredDates });
     };
     refresh();
-    let selected = shown.length - 1;
+    const selectDate = (index) => {
+      selected = index;
+      rangeState.selectedDate = shown[index]?.date;
+    };
+    let selected = shown.findIndex(record => record.date === rangeState.selectedDate);
+    if (selected < 0) selectDate(shown.length - 1);
+    const refreshSelection = () => {
+      const index = shown.findIndex(record => record.date === rangeState.selectedDate);
+      selectDate(index < 0 ? shown.length - 1 : index);
+    };
     let redraw = () => {};
     const rangeLabel = rangeControls.createEl("label", { text: "Date range" });
     const rangeSelect = rangeLabel.createEl("select", { cls: "dropdown", attr: { "aria-label": "Date range" } });
@@ -3476,8 +3486,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     }
     rangeSelect.value = String(rangeState.custom ? "custom" : rangeState.days ?? 14);
     const navigation = rangeControls.createDiv({ cls: "auto-mood-range-navigation" });
-    const previous = navigation.createEl("button", { text: "←", attr: { type: "button", "aria-label": "Previous period" } });
-    const next = navigation.createEl("button", { text: "→", attr: { type: "button", "aria-label": "Next period" } });
+    const previous = navigation.createEl("button", { text: "←", attr: { type: "button", "aria-label": "Previous period", title: "Previous period" } });
+    const next = navigation.createEl("button", { text: "→", attr: { type: "button", "aria-label": "Next period", title: "Next period" } });
     const syncNavigation = () => {
       const limit = maxOffset(rangeState.days ?? 14);
       const offset = Math.min(rangeState.offset ?? 0, limit);
@@ -3486,7 +3496,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     };
     const updateWindow = () => {
       refresh();
-      selected = shown.length - 1;
+      refreshSelection();
       syncNavigation();
       redraw();
     };
@@ -3565,6 +3575,43 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     svg.setAttribute("aria-label", "Mood, energy, connection, and intensity scores by date");
     svg.classList.add("auto-mood-svg");
     chart.appendChild(svg);
+    const tooltip = chart.createDiv({ cls: "auto-mood-trend-tooltip", attr: { "aria-hidden": "true" } });
+    tooltip.hidden = true;
+    const tooltipDate = tooltip.createEl("strong");
+    const tooltipScores = tooltip.createEl("div");
+    const tooltipPeriod = tooltip.createEl("div", { cls: "auto-mood-tooltip-period" });
+    const selection = section.createDiv({ cls: "auto-mood-trend-selection" });
+    const selectedDate = selection.createEl("strong", { attr: { "aria-live": "polite" } });
+    const sourceLinks = selection.createDiv({ cls: "auto-mood-trend-sources" });
+    let linkedRecord;
+    const updateSourceLinks = (record) => {
+      if (linkedRecord === record) return;
+      linkedRecord = record;
+      sourceLinks.empty();
+      if (!record) return;
+      const vault = this.app?.vault;
+      const files = [...new Set(record.sourcePaths || [])]
+        .map(path => vault?.getAbstractFileByPath(path))
+        .filter(file => file instanceof TFile);
+      if (!files.length) {
+        sourceLinks.createEl("span", { text: "Source note unavailable" });
+      }
+      for (const file of files) {
+        const text = files.length === 1 ? "Open source note" : file.path;
+        const button = sourceLinks.createEl("button", { text, attr: { type: "button", title: file.path } });
+        button.addEventListener("click", async () => {
+          if (vault.getAbstractFileByPath(file.path) !== file) {
+            new Notice("This source note is no longer available.");
+            return;
+          }
+          try {
+            await this.app.workspace.getLeaf("tab").openFile(file);
+          } catch {
+            new Notice("Could not open the source note.");
+          }
+        });
+      }
+    };
     this.installChartSeriesControls(svg, legend, series);
     const periodLabel = options.createEl("label", { cls: "auto-mood-period-field", text: "Explore period" });
     const period = periodLabel.createEl("select", { attr: { "aria-label": "Explore period" } });
@@ -3608,12 +3655,13 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const dates = bucket ? bucket.days : shown.map(record => record.date);
       dates.forEach((date, offset) => dateSelect.createEl("option", { text: date, attr: { value: String(index + offset) } }));
       if (!shown.length) dateSelect.createEl("option", { text: "No recorded dates", attr: { value: "" } });
-      pickerLabel.setText(shown.length ? "Choose a day" : "No recorded dates");
+      if (!shown.length) pickerLabel.setText("No recorded dates");
       dateSelect.disabled = dates.length < 2;
     };
     const updateReadout = () => {
       const record = shown[selected];
       dateSelect.value = String(selected);
+      pickerLabel.setText(record.date);
       readout.empty();
       const addCard = (label, value, icon, property) => {
         const card = readout.createDiv({ cls: property ? "auto-mood-readout-value" : "auto-mood-readout-date" });
@@ -3648,14 +3696,24 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     };
     period.addEventListener("change", () => {
       const bucket = buckets.find(item => String(item.start) === period.value);
-      if (bucket) { selected = shown.findIndex(record => record.date === bucket.days[0]); redraw(); }
+      if (bucket) { selectDate(shown.findIndex(record => record.date === bucket.days[0])); redraw(); }
     });
-    dateSelect.addEventListener("change", () => { selected = Number(dateSelect.value); redraw(); });
+    dateSelect.addEventListener("change", () => { selectDate(Number(dateSelect.value)); redraw(); });
     let previousWidth = 0;
+    let plotHeight = 0;
+    let hoverRecord, hoverMark;
+    const left = 32, right = 14, top = 16;
     const draw = (availableWidth) => {
       const width = Math.max(1, Math.floor(availableWidth));
       previousWidth = width;
       syncPickerOptions();
+      tooltip.hidden = true;
+      hoverRecord = null;
+      const record = shown[selected];
+      selection.hidden = !record;
+      const dateLabel = record ? `Selected date · ${record.date}` : "";
+      if (selectedDate.textContent !== dateLabel) selectedDate.setText(dateLabel);
+      updateSourceLinks(record);
       const days = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
       rangeText.setText(days + " days · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing · grouped by " + unit + (rolling ? " · " + rolling + "-day mean" : ""));
       if (shown.length) updateReadout();
@@ -3687,11 +3745,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         this.updateChartSeriesVisibility();
         return;
       }
-      const plotHeight = { compact: 150, standard: 220, tall: 320 }[this.settings.trendHeight] ?? 220;
+      plotHeight = { compact: 150, standard: 220, tall: 320 }[this.settings.trendHeight] ?? 220;
       const height = plotHeight + 52;
-      const left = 32;
-      const right = 14;
-      const top = 16;
       const plotWidth = Math.max(1, width - left - right);
       svg.setAttribute("height", String(height));
       svg.style.height = `${height}px`;
@@ -3766,22 +3821,51 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     for (const select of [aggregation, smoothing, source]) select.addEventListener("change", () => {
       if (select === aggregation) rangeState.grouping = aggregation.value;
       if (select === smoothing) rangeState.rolling = smoothing.value;
-      refresh(); selected = shown.length - 1; redraw();
+      refresh(); refreshSelection(); redraw();
     });
     const chartView = this.chartSeriesViews.get(svg);
     chartView.redraw = redraw;
     chartView.signature = series.filter(([, property]) => !this.hiddenTrendSeries.includes(property)).map(([label]) => label).join(",");
-    svg.addEventListener("click", event => {
-      if (!shown.length) return;
+    const dayAtPointer = (event) => {
       const rect = svg.getBoundingClientRect();
-      if (!rect.width) return;
+      if (!shown.length || !rect.width || !rect.height) return;
       const px = (event.clientX - rect.left) * previousWidth / rect.width;
-      const left = 32, plotWidth = Math.max(1, previousWidth - left - 14);
+      const py = (event.clientY - rect.top) * (plotHeight + 52) / rect.height;
+      if (px < left - 5 || px > previousWidth - right + 5 || py < top - 5 || py > top + plotHeight + 5) return;
+      const plotWidth = Math.max(1, previousWidth - left - right);
       const target = trendTime(bounds.start) + Math.max(0, Math.min(1, (px-left)/plotWidth)) * (trendTime(bounds.end)-trendTime(bounds.start));
       const bucket = buckets.find(item => target >= item.start - TREND_DAY/2 && target < item.end + TREND_DAY/2);
       if (!bucket) return;
       const nearest = bucket.days.reduce((a,b) => Math.abs(trendTime(a)-target) <= Math.abs(trendTime(b)-target) ? a : b);
-      selected = shown.findIndex(record => record.date === nearest);
+      return shown.findIndex(record => record.date === nearest);
+    };
+    svg.addEventListener("pointermove", event => {
+      const record = shown[dayAtPointer(event)];
+      tooltip.hidden = !record;
+      if (!record) return;
+      const mark = event.target.closest("circle[aria-label]");
+      if (hoverRecord !== record || hoverMark !== mark) {
+        hoverRecord = record;
+        hoverMark = mark;
+        tooltipDate.setText(record.date);
+        tooltipScores.setText(series.filter(([, key]) => !this.hiddenTrendSeries.includes(key) && Number.isFinite(record[key]))
+          .map(([label, key]) => `${label} ${record[key]}/${SCORE_MAX}`).join(" · "));
+        const detail = unit !== "day" && mark?.classList.contains("data-point") ? `Period mean · ${mark.getAttribute("aria-label")}` : "";
+        tooltipPeriod.setText(detail);
+        tooltipPeriod.hidden = !detail;
+      }
+      const rect = chart.getBoundingClientRect();
+      const pointerX = event.clientX - rect.left, pointerY = event.clientY - rect.top;
+      const { offsetWidth, offsetHeight } = tooltip;
+      const preferredX = pointerX + 12 + offsetWidth <= chart.clientWidth ? pointerX + 12 : pointerX - offsetWidth - 12;
+      tooltip.style.left = `${Math.max(0, preferredX)}px`;
+      tooltip.style.top = `${Math.max(0, Math.min(pointerY + 12, chart.clientHeight - offsetHeight))}px`;
+    });
+    svg.addEventListener("pointerleave", () => { tooltip.hidden = true; });
+    svg.addEventListener("click", event => {
+      const index = dayAtPointer(event);
+      if (index === undefined || index < 0) return;
+      selectDate(index);
       redraw();
     });
     redraw();

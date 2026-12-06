@@ -31,7 +31,7 @@ const { fixtureHTML } = require("./layout-fixture");
         };
       });
       assert.deepEqual(layout.overflow, [], String(width) + 'px: controls fit inside their panels');
-      assert.equal(layout.tooltips, 0, 'trend controls and chart have no hover tooltips');
+      assert.equal(layout.tooltips, 6, 'period navigation and all four series controls have hover labels');
       if (width === 1000 && !largeText) {
         assert(Math.abs(layout.filters.top - layout.display.top) < 2, 'wide panes place the two panels side by side');
       }
@@ -41,6 +41,6 @@ const { fixtureHTML } = require("./layout-fixture");
       await page.getByRole('combobox', { name: 'Date range' }).selectOption('custom');
       assert(await page.getByRole('button', { name: 'Apply range' }).isVisible(), 'custom dates remain available');
     }
-    console.log('PASS compact trend controls, responsive panels, custom dates, and removed tooltips');
+    console.log('PASS compact trend controls, responsive panels, custom dates, and hover labels');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,3 +1,7 @@
+# RESUME HERE - Trend selection and source notes
+
+The chart previews recorded scores on hover. Click the plot or choose a date to update the selected date, guide and source note buttons. The selection persists within the dashboard while the date stays in range. Source note buttons resolve saved vault paths and open the matching files in new Obsidian tabs, including when Markdown exports are disabled.
+
 # RESUME HERE - Compact trend controls
 
 The Trend section places range and analysis filters in one panel, with scale and series controls in another. The panels stack in narrow panes. Trend chart marks retain accessible labels without hover tooltips. The custom range and grouped-period selectors stay in the filter panel.

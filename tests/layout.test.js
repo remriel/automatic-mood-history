@@ -74,8 +74,16 @@ async function inspectLayout(page, label) {
     assert.equal(Number(fullMin) - Number(fullMax), 220, "the desktop plot has 220 CSS pixels of score height");
     await page.getByRole("button", { name: "Shared Detail", exact: true }).click();
     const beforeHover = await grids.evaluateAll(lines => lines.map(line => line.getAttribute("y1")));
+    const beforeHoverDate = await page.locator('.auto-mood-trend-selection > strong').innerText();
     await page.locator('.auto-mood-svg .data-point').first().hover();
+    const tooltip = page.locator('.auto-mood-trend-tooltip');
+    assert(await tooltip.isVisible(), 'hovering a chart point shows a tooltip');
+    assert.match(await tooltip.innerText(), /2099-\d\d-\d\d/);
+    assert.match(await tooltip.innerText(), /Mood \d+\/10/);
+    assert.equal(await page.locator('.auto-mood-trend-selection > strong').innerText(), beforeHoverDate, 'hover leaves the selected date unchanged');
     assert.deepEqual(await grids.evaluateAll(lines => lines.map(line => line.getAttribute("y1"))), beforeHover, "hover leaves the shared scale stable");
+    await page.getByRole('combobox', { name: 'Date range' }).hover();
+    assert(!(await tooltip.isVisible()), 'leaving the chart hides the tooltip');
     await page.evaluate(() => {
       const records = Object.values(fixture.plugin.records).filter(r => r.dateBasis === 'detected-note-date' && r.status === 'complete').sort((a, b) => a.date.localeCompare(b.date));
       records[0].intensityScore = null;
@@ -252,6 +260,14 @@ async function inspectLayout(page, label) {
       const dates = ['2099-01-01', '2099-01-02', '2099-01-11', '2099-04-01'];
       const emotions = [['calm', 'relief'], [], ['sadness', 'anxiety', 'lonely'], ['hopeful', 'joy']];
       fixture.plugin.records = Object.fromEntries(values.map((record, i) => [dates[i], { ...record, date: dates[i], dateBasis: 'detected-note-date', status: 'complete', emotions: emotions[i] }]));
+      const paths = ['Journal/2099-01-01 # morning.md', 'Journal/2099-01-02 morning.md', 'Journal/2099-01-02 evening.md'];
+      const files = new Map(paths.map(path => [path, Object.assign(new fixture.FixtureFile(), { path })]));
+      fixture.plugin.app.vault = { getAbstractFileByPath: path => files.get(path) };
+      fixture.plugin.app.workspace = { getLeaf: mode => ({
+        openFile: async file => { window.openedSource = { mode, path: file.path }; }
+      }) };
+      fixture.plugin.records[dates[0]].sourcePaths = [paths[0], paths[0], 'Journal/removed.md'];
+      fixture.plugin.records[dates[1]].sourcePaths = paths.slice(1);
       fixture.plugin.renderDashboard(document.getElementById('dashboard'));
       const range = document.querySelector('select[aria-label="Date range"]');
       range.value = '0';
@@ -266,10 +282,14 @@ async function inspectLayout(page, label) {
     const savedRecords = await page.evaluate(() => JSON.stringify(fixture.plugin.records));
     assert.deepStrictEqual(await recordedEmotions(), ['hopeful', 'joy'], 'the latest selected day shows its own emotions');
     assert.equal(await page.locator('.auto-mood-explorer-icon svg').count(), 7, 'the picker and five cards have their icons');
-    assert.equal(await page.locator('.auto-mood-picker-label').innerText(), 'Choose a day');
+    assert.equal(await page.locator('.auto-mood-picker-label').innerText(), '2099-04-01');
+    assert(await page.getByText('Source note unavailable', { exact: true }).isVisible(), 'legacy records without source paths display a status');
     await datePicker.focus();
     await page.keyboard.press('Home');
     assert.equal(await page.locator('.auto-mood-readout-date .auto-mood-readout-score').innerText(), '2099-01-01', 'keyboard selection updates the date');
+    assert.equal(await page.locator('.auto-mood-trend-selection > strong').innerText(), 'Selected date · 2099-01-01');
+    await page.getByRole('button', { name: 'Open source note', exact: true }).click();
+    assert.deepEqual(await page.evaluate(() => window.openedSource), { mode: 'tab', path: 'Journal/2099-01-01 # morning.md' });
     assert.deepStrictEqual(await recordedEmotions(), ['calm', 'relief'], 'keyboard selection updates the day\'s emotions');
     for (const [paneWidth, columns] of [[1050, 5], [700, 3], [500, 2], [390, 1], [300, 1]]) {
       await page.evaluate(width => { document.getElementById('pane').style.width = width + 'px'; }, paneWidth);
@@ -291,6 +311,8 @@ async function inspectLayout(page, label) {
     assert.equal(await page.locator('.auto-mood-readout-date .auto-mood-readout-score').innerText(), '2099-01-11');
     assert.deepStrictEqual(await recordedEmotions(), ['sadness', 'anxiety', 'lonely'], 'date picker shows every saved emotion for that day');
     await datePicker.selectOption({ label: '2099-01-02' });
+    await page.getByRole('button', { name: 'Journal/2099-01-02 evening.md' }).click();
+    assert.equal(await page.evaluate(() => window.openedSource.path), 'Journal/2099-01-02 evening.md');
     assert.equal(await page.locator('.auto-mood-explorer-emotions-empty').innerText(), 'No emotions recorded for this day.');
     assert.deepStrictEqual(await recordedEmotions(), [], 'a day without emotions does not retain the prior selection');
     await datePicker.selectOption({ label: '2099-01-01' });
@@ -359,6 +381,7 @@ async function inspectLayout(page, label) {
     const compositionRecordsBefore = await page.evaluate(() => JSON.stringify(fixture.plugin.records));
     assert.deepStrictEqual(await page.locator('.auto-mood-composition-legend li').allTextContents(),
       ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet'], 'the legend contains the ten leaders within the selected dates');
+    await datePicker.selectOption({ label: '2099-01-11' });
     assert.deepStrictEqual(await page.locator('.auto-mood-explorer-emotion > span:last-child').allTextContents(),
       ['kilo', 'lima'], 'selected-day emotions are shown even when they are outside the range-wide top ten');
     assert(!(await page.locator('.auto-mood-composition').textContent()).includes('Other emotions'), 'no grouped category is displayed');
