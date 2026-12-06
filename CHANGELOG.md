@@ -1,3 +1,8 @@
+# 3.2.5
+
+- Restore Trend hover tooltips and highlight the selected date.
+- Open the original notes for the selected date from the Trend dashboard.
+
 # 3.2.4
 
 - Compact the Trend filters and chart controls into two responsive panels and remove their hover tooltips.

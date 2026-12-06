@@ -1,3 +1,9 @@
+# Trend selection and source notes, 3.2.5
+
+- [x] Restore hover details, mark the selected date and add direct access to its source notes.
+- [x] Add browser coverage for hover, keyboard and chart selection, and opening single and multiple source notes.
+- [ ] Publish the GitHub release and verify the three Obsidian assets.
+
 # Compact trend controls, 3.2.4
 
 The dashboard uses the approved two-panel layout. Functional tests passed locally. Browser layout checks run in GitHub CI and the release workflow.

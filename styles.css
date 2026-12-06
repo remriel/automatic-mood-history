@@ -193,6 +193,7 @@
 }
 
 .auto-mood-chart {
+  position: relative;
   width: 100%;
   max-width: 100%;
 }
@@ -705,8 +706,44 @@
 .auto-mood-range-controls select:focus-visible,
 .auto-mood-range-controls button:focus-visible,
 .auto-mood-scale-controls button:focus-visible { outline: 3px solid var(--amh-series-mood); outline-offset: 3px; }
-.auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 1.5; stroke-dasharray: 2 4; opacity: .55; pointer-events: none; }
+.auto-mood-svg .selection-guide { stroke: var(--amh-text); stroke-width: 2; stroke-dasharray: 5 3; pointer-events: none; }
 .auto-mood-svg .selected-point:not(.latest-actual) { pointer-events: none; }
+.auto-mood-trend-tooltip {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: min(18rem, 100%);
+  padding: 6px 9px;
+  border: 1px solid var(--amh-frame);
+  background: var(--amh-surface);
+  color: var(--amh-text);
+  box-shadow: 2px 2px 0 var(--amh-shadow);
+  font-size: .8rem;
+  line-height: 1.5;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.auto-mood-trend-tooltip strong { color: inherit; }
+.auto-mood-tooltip-period { margin-top: 4px; }
+.auto-mood-trend-selection,
+.auto-mood-trend-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; max-width: 100%; }
+.auto-mood-trend-selection { padding: 6px 0; }
+.auto-mood-trend-selection[hidden],
+.auto-mood-trend-tooltip[hidden],
+.auto-mood-tooltip-period[hidden] { display: none; }
+.auto-mood-trend-selection > strong {
+  padding: 4px 8px;
+  background: var(--amh-yellow);
+  color: var(--amh-on-accent);
+  border: 1px solid var(--amh-frame);
+}
+.auto-mood-trend-sources button {
+  max-width: 100%;
+  min-height: 30px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .auto-mood-explorer {
   margin-top: 8px;
   padding: 6px 8px;
