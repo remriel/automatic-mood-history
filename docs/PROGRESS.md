@@ -2,7 +2,9 @@
 
 - [x] Restore hover details, mark the selected date and add direct access to its source notes.
 - [x] Add browser coverage for hover, keyboard and chart selection, and opening single and multiple source notes.
-- [ ] Publish the GitHub release and verify the three Obsidian assets.
+- [x] Publish [3.2.5](https://github.com/remriel/automatic-mood-history/releases/tag/3.2.5) and verify that all three downloaded assets match release commit `2171d15`.
+
+Functional and Chromium layout tests passed in the release workflow. Source note navigation was exercised through an Obsidian API fixture. Native Obsidian testing remains unverified.
 
 # Compact trend controls, 3.2.4
 
