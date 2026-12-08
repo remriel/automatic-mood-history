@@ -52,6 +52,39 @@ async function inspectLayout(page, label) {
     page.on("pageerror", error => errors.push(error.message));
     await page.setContent(fixtureHTML());
     assert.deepStrictEqual(errors, [], "fixture loaded without script errors");
+    const noteWidths = await page.evaluate(() => {
+      const style = document.createElement("style");
+      style.textContent = `
+        #note-width-fixture { width: 1000px; --file-line-width: 700px; }
+        .is-readable-line-width .markdown-preview-sizer,
+        .is-readable-line-width .cm-sizer { max-width: var(--file-line-width); }
+      `;
+      document.head.append(style);
+      const notes = document.createElement("div");
+      notes.id = "note-width-fixture";
+      notes.innerHTML = `
+        <div class="markdown-preview-view is-readable-line-width">
+          <div class="markdown-preview-sizer"><div class="auto-mood-render-root"></div></div>
+        </div>
+        <div class="markdown-source-view mod-cm6 is-readable-line-width">
+          <div class="cm-sizer"><div class="cm-lang-automatic-mood-history"></div></div>
+        </div>
+        <div class="markdown-preview-view is-readable-line-width">
+          <div class="markdown-preview-sizer"></div>
+        </div>
+        <div class="markdown-source-view mod-cm6 is-readable-line-width">
+          <div class="cm-sizer"></div>
+        </div>
+      `;
+      document.body.append(notes);
+      const widths = [...notes.querySelectorAll(".markdown-preview-sizer, .cm-sizer")]
+        .map(sizer => sizer.clientWidth);
+      notes.remove();
+      style.remove();
+      return widths;
+    });
+    assert.deepStrictEqual(noteWidths, [1000, 1000, 700, 700],
+      "dashboard notes fill the pane in Reading view and Live Preview while ordinary notes stay readable");
     for (const theme of ["light", "dark"]) {
       for (const width of [240, 280, 320, 360, 390, 480, 620, 760, 1024, 1440]) {
         await page.evaluate(options => fixture.configure(options), { theme, paneWidth: width, count: 32, longText: true });

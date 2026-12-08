@@ -1,3 +1,8 @@
+# Dashboard note width, 3.2.6
+
+- [x] Let the dashboard use the available note pane in Reading view and Live Preview.
+- [x] Cover dashboard width and ordinary note width in the Chromium layout fixture.
+
 # Trend selection and source notes, 3.2.5
 
 - [x] Restore hover details, mark the selected date and add direct access to its source notes.

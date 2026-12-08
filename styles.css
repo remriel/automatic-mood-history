@@ -1,3 +1,9 @@
+/* Let dashboard notes use the pane while ordinary notes retain readable line width. */
+.markdown-preview-view.is-readable-line-width:has(.auto-mood-render-root),
+.markdown-source-view.mod-cm6.is-readable-line-width:has(.cm-lang-automatic-mood-history) {
+  --file-line-width: 100%;
+}
+
 .auto-mood-render-root {
   container-name: auto-mood;
   container-type: inline-size;

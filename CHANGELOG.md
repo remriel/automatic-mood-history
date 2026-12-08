@@ -1,3 +1,7 @@
+# 3.2.6
+
+- Use the available note pane width for dashboards in Reading view and Live Preview.
+
 # 3.2.5
 
 - Restore Trend hover tooltips and highlight the selected date.
