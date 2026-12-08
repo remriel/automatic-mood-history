@@ -1,3 +1,7 @@
+# RESUME HERE - Dashboard note width
+
+Obsidian limits note content with `--file-line-width` when Readable line length is on. The plugin stylesheet overrides it in Reading view and Live Preview when the note renders a dashboard. Dashboard margins and narrow-pane layouts still apply. No settings or note migrations are required.
+
 # RESUME HERE - Trend selection and source notes
 
 The chart previews recorded scores on hover. Click the plot or choose a date to update the selected date, guide and source note buttons. The selection persists within the dashboard while the date stays in range. Source note buttons resolve saved vault paths and open the matching files in new Obsidian tabs, including when Markdown exports are disabled.
