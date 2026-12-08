@@ -2,6 +2,8 @@
 
 - [x] Let the dashboard use the available note pane in Reading view and Live Preview.
 - [x] Cover dashboard width and ordinary note width in the Chromium layout fixture.
+- [x] Publish [3.2.6](https://github.com/remriel/automatic-mood-history/releases/tag/3.2.6) from `fcc1a76` with all three plugin assets after the [release workflow](https://github.com/remriel/automatic-mood-history/actions/runs/48159130231) passed.
+- [x] Verify the dashboard expands from 700 to 925 pixels in Remy in both Reading view and Live Preview, then install the published assets.
 
 # Trend selection and source notes, 3.2.5
 
