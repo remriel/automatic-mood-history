@@ -299,8 +299,13 @@ function stripFrontmatter(text) {
   return text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
+function visibleBody(text) {
+  // Remove comments before splitting paragraphs, including unfinished comments.
+  return stripFrontmatter(text).replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, " ");
+}
+
 function textForAnalysis(text) {
-  return stripFrontmatter(text)
+  return visibleBody(text)
     .replace(/!\[\[[^\]]+\]\]/g, " ")
     .replace(/!\[[^\]]*\]\([^\n]*?\)/g, " ")
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, " ")
@@ -316,7 +321,7 @@ function textForAnalysis(text) {
 function deduplicateParagraphs(sourceTexts, seen = new Set()) {
   const paragraphs = [];
   for (const source of sourceTexts) {
-    for (const raw of stripFrontmatter(source).split(/\r?\n\s*\r?\n/g)) {
+    for (const raw of visibleBody(source).split(/\r?\n\s*\r?\n/g)) {
       const paragraph = raw.trim();
       const normalized = paragraph.replace(/\s+/g, " ").toLowerCase();
       if (!paragraph || seen.has(normalized)) continue;
@@ -574,10 +579,12 @@ function buildEntryMarkdown(record) {
   return lines.join("\n");
 }
 
-function boundedSourceText(sources, limit) {
+function boundedSourceText(sources, limit, coverage = {}, sample = false) {
   const seen = new Set();
   const texts = sources.map(source => textForAnalysis(deduplicateParagraphs([source], seen))).filter(Boolean);
   const combined = texts.join("\n\n");
+  coverage.available = combined.length;
+  coverage.sampled = sample && combined.length > limit;
   if (combined.length <= limit) return combined;
   // Allocate short notes first so unused space goes to longer notes.
   const separator = limit >= texts.length * 3 ? "\n\n" : "";
@@ -586,7 +593,12 @@ function boundedSourceText(sources, limit) {
   const order = texts.map((_, index) => index).sort((a, b) => texts[a].length - texts[b].length);
   for (const [position, index] of order.entries()) {
     const size = Math.min(texts[index].length, Math.ceil(remaining / (order.length - position)));
-    portions[index] = texts[index].slice(0, size);
+    const text = texts[index];
+    if (sample && size >= 30 && size < text.length) {
+      const third = Math.floor((size - 6) / 3);
+      const mid = Math.floor((text.length - third) / 2);
+      portions[index] = [text.slice(0, third), text.slice(mid, mid + third), text.slice(-(size - 6 - 2 * third))].join(" … ");
+    } else portions[index] = text.slice(0, size);
     remaining -= size;
   }
   return portions.join(separator);

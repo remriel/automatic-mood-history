@@ -1,3 +1,9 @@
+# 3.3.0 · Local-only days and transparent scoring
+
+src/sentiment-core.js filters comments and samples optional long inputs. src/main.js enforces day-wide local routing before provider calls, checks in-flight consent and exposes getDayComparison. src/morning-pages-fallback.js uses the matching 0.7.0 analyzer. Per-date ratings live in settings. tests/privacy.test.js covers mixed days, property overrides, retries, comment handling, score preservation and sampling.
+
+**RESUME HERE** Verify the day comparison in a disposable vault with both plugins enabled. No live provider required.
+
 # RESUME HERE - Dashboard note width
 
 Obsidian limits note content with `--file-line-width` when Readable line length is on. The plugin stylesheet overrides it in Reading view and Live Preview when the note renders a dashboard. Dashboard margins and narrow-pane layouts still apply. No settings or note migrations are required.

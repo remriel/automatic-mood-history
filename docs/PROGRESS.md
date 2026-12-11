@@ -1,3 +1,7 @@
+# 3.3.0 · Local-only days and transparent scoring
+
+Implementation complete. Release verification pending. See [release notes](RELEASE_NOTES_3.3.0.md) for scope. Native Obsidian interaction remains unverified.
+
 # Dashboard note width, 3.2.6
 
 - [x] Let the dashboard use the available note pane in Reading view and Live Preview.

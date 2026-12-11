@@ -13,10 +13,14 @@ async function run() {
   assert.equal(morningPages.topics.people, 2);
   assert.equal(morningPages.topics.work, 2);
   const expected = morningPagesSentiment(text);
-  assert.equal(expected.moodScore, 10);
+  assert.equal(expected.moodScore, 9);
   assert(expected.emotions.includes("joy") && expected.emotions.includes("affection"));
   assert(expected.drivers.some(line => line.includes("work & learning")));
-  assert.equal(morningPagesSentiment("I am anxious sad angry and afraid.").moodScore, 1);
+  assert.equal(morningPagesSentiment("I am anxious sad angry and afraid.").moodScore, 2);
+  assert.equal(morningPagesSentiment("What kind of day? I do not love this. I feel sad.").moodScore, 4);
+  assert.equal(morningPagesSentiment("My friend and my husband.").connectionScore, 6);
+  assert(morningPagesSentiment("I feel lonely.").connectionScore < 5);
+  assert(morningPagesSentiment("happy ".repeat(100)).moodScore < 9);
   const positiveSteps = ["I am writing.", "I am happy.", "I am happy and proud.", "I am happy and proud and full of joy."];
   assert.equal(new Set(positiveSteps.map(sample => morningPagesSentiment(sample).moodScore)).size, positiveSteps.length,
     "different strengths produce distinct scores on the new scale");

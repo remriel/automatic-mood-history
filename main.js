@@ -594,8 +594,13 @@ function stripFrontmatter(text) {
   return text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
+function visibleBody(text) {
+  // Remove comments before splitting paragraphs, including unfinished comments.
+  return stripFrontmatter(text).replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, " ");
+}
+
 function textForAnalysis(text) {
-  return stripFrontmatter(text)
+  return visibleBody(text)
     .replace(/!\[\[[^\]]+\]\]/g, " ")
     .replace(/!\[[^\]]*\]\([^\n]*?\)/g, " ")
     .replace(/!\[[^\]]*\]\[[^\]]*\]/g, " ")
@@ -611,7 +616,7 @@ function textForAnalysis(text) {
 function deduplicateParagraphs(sourceTexts, seen = new Set()) {
   const paragraphs = [];
   for (const source of sourceTexts) {
-    for (const raw of stripFrontmatter(source).split(/\r?\n\s*\r?\n/g)) {
+    for (const raw of visibleBody(source).split(/\r?\n\s*\r?\n/g)) {
       const paragraph = raw.trim();
       const normalized = paragraph.replace(/\s+/g, " ").toLowerCase();
       if (!paragraph || seen.has(normalized)) continue;
@@ -869,10 +874,12 @@ function buildEntryMarkdown(record) {
   return lines.join("\n");
 }
 
-function boundedSourceText(sources, limit) {
+function boundedSourceText(sources, limit, coverage = {}, sample = false) {
   const seen = new Set();
   const texts = sources.map(source => textForAnalysis(deduplicateParagraphs([source], seen))).filter(Boolean);
   const combined = texts.join("\n\n");
+  coverage.available = combined.length;
+  coverage.sampled = sample && combined.length > limit;
   if (combined.length <= limit) return combined;
   // Allocate short notes first so unused space goes to longer notes.
   const separator = limit >= texts.length * 3 ? "\n\n" : "";
@@ -881,7 +888,12 @@ function boundedSourceText(sources, limit) {
   const order = texts.map((_, index) => index).sort((a, b) => texts[a].length - texts[b].length);
   for (const [position, index] of order.entries()) {
     const size = Math.min(texts[index].length, Math.ceil(remaining / (order.length - position)));
-    portions[index] = texts[index].slice(0, size);
+    const text = texts[index];
+    if (sample && size >= 30 && size < text.length) {
+      const third = Math.floor((size - 6) / 3);
+      const mid = Math.floor((text.length - third) / 2);
+      portions[index] = [text.slice(0, third), text.slice(mid, mid + third), text.slice(-(size - 6 - 2 * third))].join(" … ");
+    } else portions[index] = text.slice(0, size);
     remaining -= size;
   }
   return portions.join(separator);
@@ -937,7 +949,10 @@ const module = { exports: {} };
 const WORD_GOAL = 750;
 let configuredGoal = WORD_GOAL;
 let configuredWordLists = {};
-function getWordGoal() { return configuredGoal; }
+let goals = [];
+function getWordGoal(date) {
+  return date ? goals.find(([start]) => start <= date)?.[1] ?? configuredGoal : configuredGoal;
+}
 function categoryWords(name, key, defaults, additions, overrides) {
   const replacement = overrides?.[name]?.[key];
   const added = additions?.[name]?.[key];
@@ -956,7 +971,9 @@ function normalizeWordListOverrides(overrides) {
   return result;
 }
 
-function configureAnalysis(goal, additions = {}, overrides = {}) {
+function configureAnalysis(goal, additions = {}, overrides = {}, history = {}) {
+  goals = Object.entries(history || {}).filter(([date, value]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isSafeInteger(value) && value > 0)
+    .sort(([a], [b]) => b.localeCompare(a));
   configuredGoal = Number.isSafeInteger(goal) && goal >= 1 ? goal : WORD_GOAL;
   configuredWordLists = {};
   for (const [name, group] of Object.entries(GROUPS)) {
@@ -976,7 +993,7 @@ const GROUPS = {
     ["anger", "Anger", "red", "angry anger annoyed bitter furious frustration frustrated hate irritated outrage rage resent resentful"],
     ["surprise", "Surprise", "amber", "astonished disbelief shocked startling sudden surprise surprised unexpected unexpectedly wow"],
     ["sadness", "Sadness", "blue", "cry cried crying disappointed grief grief-stricken grieving heartbroken lonely loss melancholy miserable sad sadness sorrow tears unhappy"],
-    ["joy", "Joy", "green", "amused cheerful delighted enjoy enjoyed excited fun glad happiness happy joy joyful laugh laughed smile smiled thrilled"],
+    ["joy", "Joy", "green", "amused cheerful delighted enjoy enjoyed excited fun glad happiness happy hopeful joy joyful laugh laughed smile smiled thrilled"],
     ["pride", "Pride", "orange", "accomplished achievement brave confidence confident courage earned empowered proud pride satisfied success triumphant"],
   ]),
   topics: groups([
@@ -1031,7 +1048,7 @@ const STOP = wordSet("a about after all also am an and any are as at back be bec
 
 function prose(markdown) {
   let fence = null;
-  return markdown.replace(/%%[\s\S]*?%%|<!--[\s\S]*?-->/g, " ").split(/\r?\n/).map((line) => {
+  return markdown.replace(/%%[\s\S]*?(?:%%|$)|<!--[\s\S]*?(?:-->|$)/g, " ").split(/\r?\n/).map((line) => {
     const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
     if (fence) {
       if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
@@ -1070,13 +1087,38 @@ function rankKeywords(counts, limit = 40) {
   return [...counts].sort(([a, n], [b, m]) => m - n || a.localeCompare(b)).slice(0, limit);
 }
 
+// Preserve word totals and topic references. Only evaluative cues use context.
+function contextualCues(text) {
+  const cues = new Map();
+  for (const clause of text.toLowerCase().replaceAll("’", "'").split(/[.!?,;:\n…]|\b(?:but|yet|however|although)\b/u)) {
+    const tokens = clause.match(WORD) || [];
+    for (let i = 0; i < tokens.length; i++) {
+      const word = tokens[i];
+      if (word === "kind" && tokens[i + 1] === "of") continue;
+      if (word === "care" && /^(?:about|of)$/.test(tokens[i + 1])) continue;
+      const prior = tokens.slice(Math.max(0, i - 3), i);
+      if (prior.some((token, j) => /^(?:no|never|without|neither|nor)$|n't$/.test(token) ||
+          (token === "not" && prior[j + 1] !== "only"))) continue;
+      cues.set(word, (cues.get(word) || 0) + 1);
+    }
+  }
+  return cues;
+}
+
 function analyzeWriting(markdown, customWords, wordListOverrides) {
   const text = prose(markdown);
   const frequencies = frequenciesOf(text);
-  const count = (set) => [...set].reduce((sum, token) => sum + (frequencies.get(token) ?? 0), 0);
+  const cues = contextualCues(text);
+  const evidence = {};
+  const count = (name, key, set) => {
+    const source = name === "feelings" || (name === "mindset" && ["positive", "negative"].includes(key)) ? cues : frequencies;
+    const hits = [...set].filter(token => source.has(token));
+    if (name === "feelings" && hits.length) evidence[key] = hits.map(token => [token, source.get(token)]);
+    return hits.reduce((sum, token) => sum + source.get(token), 0);
+  };
   const hasWords = (part) => /[\p{L}\p{N}]/u.test(part);
   const breakdowns = Object.fromEntries(Object.entries(GROUPS).map(([name, group]) => [name,
-    Object.fromEntries(group.map(({ key, words }) => [key, count(
+    Object.fromEntries(group.map(({ key, words }) => [key, count(name, key,
       customWords !== undefined || wordListOverrides !== undefined
         ? categoryWords(name, key, words, customWords, wordListOverrides)
         : configuredWordLists[name]?.[key] || words,
@@ -1088,6 +1130,7 @@ function analyzeWriting(markdown, customWords, wordListOverrides) {
     paragraphs: text.split(/\n\s*\n/u).filter(hasWords).length,
     sentences: text.split(/[.!?…]+["'”’)]*(?=\s|$)|\n\s*\n/u).filter(hasWords).length,
     ...breakdowns,
+    evidence,
     positive: breakdowns.mindset.positive,
     negative: breakdowns.mindset.negative,
     keywords: keywordsFrom(frequencies),
@@ -1104,28 +1147,31 @@ const require = () => morningPagesAnalysis;
 // The bundled Morning Pages module supplies its built-in word lists and matcher.
 const { analyzeWriting, GROUPS } = require("./vendor/morning-pages-analysis");
 
-const MORNING_PAGES_ANALYZER_VERSION = "morning-pages-feelings-topics-v2";
+const MORNING_PAGES_ANALYZER_VERSION = "morning-pages-feelings-topics-v3";
 
 function morningPagesSentiment(text, topic = "") {
   // Pass explicit empty customizations so this copy always uses the published
   // defaults, independent of another plugin's process-local settings.
-  const { feelings, topics } = analyzeWriting(text, {}, {});
-  const positive = feelings.love + feelings.joy + feelings.pride;
-  const negative = feelings.anxiety + feelings.anger + feelings.sadness;
-  const balancedScore = (up, down) => Math.max(1, Math.min(10, Math.round(5.5 + 1.5 * (up - down))));
+  const { feelings, topics, words, evidence } = analyzeWriting(text, {}, {});
+  // Repeated cues carry less weight than independent terms.
+  const weight = key => (evidence[key] || []).reduce((sum, [, n]) => sum + Math.min(2, Math.sqrt(n)), 0);
+  const positive = weight("love") + weight("joy") + weight("pride");
+  const negative = weight("anxiety") + weight("anger") + weight("sadness");
+  const scale = Math.max(1, Math.sqrt(words / 150));
+  const balancedScore = (up, down) => Math.round(5.5 + 4.5 * Math.tanh((up - down) / (3.5 * scale)));
   const moodScore = balancedScore(positive, negative);
-  const energyScore = balancedScore(feelings.joy + feelings.pride, feelings.sadness);
-  const connections = feelings.love + topics.people + topics.intimacy;
-  const connectionScore = Math.min(10, 6 + connections);
+  const energyScore = balancedScore(weight("joy") + weight("pride"), weight("sadness"));
+  const loneliness = evidence.sadness?.find(([word]) => word === "lonely")?.[1] || 0;
+  const connectionScore = balancedScore(weight("love"), Math.min(2, Math.sqrt(loneliness)));
   const totalFeelings = Object.values(feelings).reduce((sum, value) => sum + value, 0);
-  const intensityScore = Math.min(10, 1 + totalFeelings);
+  const intensityScore = Math.min(10, 1 + Math.round(2 * Math.sqrt((positive + negative + weight("surprise")) / scale)));
   const ranked = (group, counts) => GROUPS[group]
     .map(item => ({ label: item.label.toLowerCase(), count: counts[item.key] }))
     .filter(item => item.count > 0).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   const emotions = ranked("feelings", feelings).slice(0, 6).map(item => item.label);
   const topicLabels = ranked("topics", topics).slice(0, 3).map(item => item.label);
   const drivers = [
-    `Feeling word matches: ${positive} positive, ${negative} negative.`,
+    `Weighted cues: ${positive.toFixed(1)} positive, ${negative.toFixed(1)} negative.`,
     topicLabels.length ? `Topic categories: ${topicLabels.join(", ")}.` : "No topic categories matched."
   ];
   return {
@@ -1135,7 +1181,11 @@ function morningPagesSentiment(text, topic = "") {
     summary: topic || `Morning Pages word-list estimate${topicLabels.length ? `; topics: ${topicLabels.join(", ")}` : ""}.`,
     drivers,
     confidence: "low",
-    confidenceReason: "Word counts are approximate and may misread negation, quotations, or feelings attributed to others."
+    confidenceReason: !totalFeelings ? "No assessable emotional evidence in the local word lists." :
+      "Word cues can miss quotation, attribution and negation." +
+      (!positive && !negative ? " Mood has no directional cues." : "") +
+      (!feelings.joy && !feelings.pride && !feelings.sadness ? " Energy uses a midpoint estimate." : "") +
+      (!feelings.love && !loneliness ? " Connection uses a midpoint estimate." : "")
   };
 }
 
@@ -1144,6 +1194,7 @@ module.exports = { morningPagesSentiment, MORNING_PAGES_ANALYZER_VERSION };
 return module.exports;
 })();
 const {
+  Modal,
   Component,
   Notice,
   Plugin,
@@ -1171,7 +1222,7 @@ const HISTORY_KEY_PREFIXES = new Map([
   [LEGACY_DATE_BASIS, "legacy"]
 ]);
 const GROQ_PROMPT_VERSION = "detected-date-goemotions-v4";
-const TEXT_PIPELINE_VERSION = "markdown-text-v2";
+const TEXT_PIPELINE_VERSION = "markdown-text-v3";
 const GOEMOTIONS_LABELS = Object.freeze(["admiration","amusement","anger","annoyance","approval","caring","confusion","curiosity","desire","disappointment","disapproval","disgust","embarrassment","excitement","fear","gratitude","grief","joy","love","nervousness","optimism","pride","realization","relief","remorse","sadness","surprise","neutral"]);
 // Colors are tied to the emotion, so filtering or reranking cannot change them.
 const EMOTION_COLORS = new Map(Object.entries({
@@ -1222,6 +1273,10 @@ const DEFAULT_SETTINGS = {
   folderScope: "all",
   includeFolders: [],
   excludeFolders: [],
+  localFolders: [],
+  sampleLongNotes: false,
+  hideFallbacks: false,
+  personalRatings: {},
   autoAnalyze: false,
   analyzeOnStartup: false,
   debounceMilliseconds: 5000,
@@ -1437,11 +1492,11 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   watchSettings() {
-    const analysisKeys = new Set(["folderScope", "includeFolders", "excludeFolders", "outputFolder", "entryOutput", "numericDateOrder", "provider", "enableGroq", "model", "minimumCharacters", "maxCharactersPerDay", "autoAnalyze", "analyzeOnStartup"]);
+    const analysisKeys = new Set(["sampleLongNotes", "folderScope", "includeFolders", "excludeFolders", "localFolders", "outputFolder", "entryOutput", "numericDateOrder", "provider", "enableGroq", "model", "minimumCharacters", "maxCharactersPerDay", "autoAnalyze", "analyzeOnStartup"]);
     this.analysisEpoch ||= 0;
     this.settings = new Proxy(this.settings, { set: (target, key, value) => {
       if (analysisKeys.has(key) && JSON.stringify(target[key]) !== JSON.stringify(value)) this.analysisEpoch++;
-      target[key] = ["includeFolders", "excludeFolders"].includes(key) && Array.isArray(value) ? Object.freeze(value.slice()) : value;
+      target[key] = ["includeFolders", "excludeFolders", "localFolders"].includes(key) && Array.isArray(value) ? Object.freeze(value.slice()) : value;
       return true;
     } });
   }
@@ -1449,10 +1504,13 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   validateSettings(saved) {
     const settings = { ...DEFAULT_SETTINGS, providerModels: {}, includeFolders: [], excludeFolders: [] };
     if (!isObject(saved)) return settings;
+    settings.hideFallbacks = saved.hideFallbacks === true;
+    settings.personalRatings = Object.fromEntries(Object.entries(isObject(saved.personalRatings) ? saved.personalRatings : {})
+      .filter(([day, rating]) => validDate(day) && Number.isInteger(rating) && rating >= 1 && rating <= SCORE_MAX));
     if (["daily", "monthly", "none"].includes(saved.entryOutput)) settings.entryOutput = saved.entryOutput;
     if (saved.defaultRange === null || DASHBOARD_RANGE_DAYS.includes(saved.defaultRange)) settings.defaultRange = saved.defaultRange;
     if (NUMERIC_DATE_ORDERS.includes(saved.numericDateOrder)) settings.numericDateOrder = saved.numericDateOrder;
-    for (const key of ["enableGroq", "autoAnalyze", "analyzeOnStartup"]) settings[key] = saved[key] === true;
+    for (const key of ["enableGroq", "autoAnalyze", "analyzeOnStartup", "sampleLongNotes"]) settings[key] = saved[key] === true;
     for (const [key, choices] of Object.entries(DASHBOARD_CHOICES)) {
       if (Object.hasOwn(choices, saved[key])) settings[key] = saved[key];
     }
@@ -1474,6 +1532,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     settings.folderScope = saved.folderScope === "all" ? "all" : "include";
     let legacyExclusionsChecked = false;
     try {
+      settings.localFolders = checkedFolderList(saved.localFolders);
       settings.excludeFolders = checkedFolderList(saved.excludeFolders);
       legacyExclusionsChecked = true;
       settings.includeFolders = checkedFolderList(saved.includeFolders);
@@ -1489,6 +1548,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         this.folderScopeNeedsReview = settings.includeFolders.length !== includes.length;
       }
     } catch (error) {
+      // Fail closed if even one privacy rule cannot be parsed.
+      settings.enableGroq = false;
       // Keep invalid raw rules visible and block analysis until explicitly fixed.
       this.settingsValidationError = `${error.message} Fix folder settings before analyzing.`;
       settings.includeFolders = Array.isArray(saved.includeFolders) ? saved.includeFolders.filter(value => typeof value === "string") : typeof saved.includeFolders === "string" ? saved.includeFolders.split(/\r?\n/) : [];
@@ -1582,7 +1643,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       for (const commit of commits) {
         snapshot.records[commit.key] = commit.record;
         delete snapshot.runtime.pendingWrites?.[commit.key];
-        if (!(this.settings.enableGroq && commit.record.analysisSource === "morning-pages-fallback" &&
+        if (!(this.settings.enableGroq && !commit.record.localOnly && commit.record.analysisSource === "morning-pages-fallback" &&
           !["source", "storage"].includes(snapshot.runtime.pendingDates?.[commit.key]?.kind))) delete snapshot.runtime.pendingDates?.[commit.key];
       }
       await this.saveData(snapshot);
@@ -1600,7 +1661,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   publishCommittedRecord(key, record) {
     this.records[key] = record;
     delete this.runtime.pendingWrites?.[key];
-    if (!(this.settings.enableGroq && record.analysisSource === "morning-pages-fallback" &&
+    if (!(this.settings.enableGroq && !record.localOnly && record.analysisSource === "morning-pages-fallback" &&
       !["source", "storage"].includes(this.runtime.pendingDates?.[key]?.kind))) delete this.runtime.pendingDates?.[key];
   }
 
@@ -1965,7 +2026,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         const [min, max] = ANALYSIS_LIMITS[key];
         if (!Number.isInteger(value) || value < min || value > max) throw new Error("Enter a whole number from " + min + " to " + max + ".");
       }
-      if (["includeFolders", "excludeFolders"].includes(key)) value = checkedFolderList(value);
+      if (["includeFolders", "excludeFolders", "localFolders"].includes(key)) value = checkedFolderList(value);
       if (key === "outputFolder") value = vaultPath(value);
     } catch (error) {
       new Notice(`Automatic Mood History: ${error.message} The previous source scope is still active.`, 9000);
@@ -1988,7 +2049,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
     }
     try {
-      checkedFolderList(this.settings.includeFolders); checkedFolderList(this.settings.excludeFolders); void this.outputFolder;
+      checkedFolderList(this.settings.includeFolders); checkedFolderList(this.settings.excludeFolders); checkedFolderList(this.settings.localFolders); void this.outputFolder;
       this.settingsValidationError = "";
       await this.savePluginData();
       this.settingsSaveFailed = false;
@@ -2151,7 +2212,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const files = this.filesForDate(date, index);
     if (!files.length || files.some(file => !Number.isFinite(file.stat?.mtime) || !Number.isFinite(file.stat?.size))) return null;
     return sha256(JSON.stringify({ version: 1, pipeline: TEXT_PIPELINE_VERSION,
-      settings: [this.settings.minimumCharacters, this.settings.maxCharactersPerDay, this.settings.enableGroq,
+      settings: [this.settings.localFolders, this.settings.sampleLongNotes, this.settings.minimumCharacters, this.settings.maxCharactersPerDay, this.settings.enableGroq,
         this.settings.model, MORNING_PAGES_ANALYZER_VERSION, ...(this.providerId === "groq" ? [] : [this.providerId])],
       files: files.map(file => [file.path, file.stat.ctime, file.stat.mtime, file.stat.size, this.topicForFile(file)]) }));
   }
@@ -2170,10 +2231,13 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   async gatherFiles(date, files) {
     const assertCurrent = this.analysisGuard();
     const sourceTexts = [];
+    let hasComments = false;
     const topics = [];
     // Excluded notes must never be read or sent to a remote provider.
     const scopedFiles = files.filter((file) => this.getCreationDateForFile(file));
     const sourcePaths = scopedFiles.map((file) => file.path);
+    const localRules = checkedFolderList(this.settings.localFolders);
+    let localOnly = sourcePaths.some(path => localRules.some(folder => folderContainsPath(folder.toLowerCase(), path.toLowerCase())));
     const identities = scopedFiles.map(file => ({ file, ctime: file.stat?.ctime, mtime: file.stat?.mtime, size: file.stat?.size }));
     const assertSourcesCurrent = () => {
       assertCurrent();
@@ -2191,16 +2255,22 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         throw error;
       }
       assertSourcesCurrent();
+      hasComments ||= content.includes("%%") || content.includes("<!--");
+      const properties = content.match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1];
+      if (properties && /^\s*["']?mood-local-only["']?\s*:\s*["']?(true|yes|on|1)\b/im.test(properties)) localOnly = true;
       if (textForAnalysis(content).length > 0) sourceTexts.push(content);
       const topic = this.topicForFile(file);
       if (topic) topics.push(topic);
     }
-    const analysisText = boundedSourceText(sourceTexts, this.settings.maxCharactersPerDay);
+    const coverage = {};
+    const analysisText = boundedSourceText(sourceTexts, this.settings.maxCharactersPerDay, coverage, this.settings.sampleLongNotes);
+    const coverageLabel = analysisText.length + " / " + coverage.available + " characters after filtering and deduplication" +
+      (coverage.sampled ? " · sampled" : analysisText.length < coverage.available ? " · truncated" : "");
     assertSourcesCurrent();
     return {
       date,
       sourcePaths,
-      analysisText,
+      analysisText, localOnly, coverageLabel, hasComments,
       topic: Array.from(new Set(topics)).join(" / "),
       assertCurrent: assertSourcesCurrent,
       contentHash: sha256(JSON.stringify({ sourcePaths, analysisText }))
@@ -2227,7 +2297,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     // Compare values, not array identity: settings can change while awaiting
     // source reads or provider replies. Never retry with stale consent/scope.
     const signature = () => JSON.stringify([
-      this.settings.folderScope, this.settings.includeFolders, this.settings.excludeFolders,
+      this.settings.folderScope, this.settings.includeFolders, this.settings.excludeFolders, this.settings.localFolders, this.settings.sampleLongNotes,
       this.settings.outputFolder, this.settings.entryOutput, this.settings.numericDateOrder, this.settings.provider, this.settings.enableGroq, this.settings.model,
       this.settings.minimumCharacters, this.settings.maxCharactersPerDay,
       ...(options.background ? [this.settings.autoAnalyze, this.settings.analyzeOnStartup] : [])
@@ -2241,7 +2311,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
   }
 
   fallbackRecords() {
-    return Object.values(this.records || {}).filter((record) => record.status === "complete" && ["local-fallback", "morning-pages-fallback"].includes(record.analysisSource) && record.dateBasis !== HISTORICAL_DATE_BASIS);
+    return Object.values(this.records || {}).filter((record) => !record.localOnly && ["complete", "insufficient"].includes(record.status) && ["local-fallback", "morning-pages-fallback"].includes(record.analysisSource) && record.dateBasis !== HISTORICAL_DATE_BASIS);
   }
 
   legacyRecords() {
@@ -2690,7 +2760,21 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     if (!gathered || recovering && gathered.analysisText.length < this.settings.minimumCharacters) {
       return skipRecovery(Boolean(recovering && this.settings.enableGroq && previous?.status === "complete" && !PROVIDERS.has(previous.analysisSource)));
     }
-    const fingerprint = this.analysisFingerprint(gathered, dateBasis);
+    if (recovering && gathered.localOnly) {
+      await this.clearDatePending(key);
+      return skipRecovery();
+    }
+    // An upgraded comment filter can change an otherwise unchanged day's hash.
+    // Require a manual scan before replacing these historical cloud results.
+    if (options.background && previous && !previous.textPipeline && gathered.hasComments &&
+        previous.contentHash !== gathered.contentHash && !gathered.localOnly && this.settings.enableGroq) {
+      if (!this.commentNotice) {
+        this.commentNotice = true;
+        new Notice("Some older days contain comments. Preview the filtered text, then run Analyze changed to refresh them.", 10000);
+      }
+      return skipRecovery();
+    }
+    const fingerprint = this.analysisFingerprint(gathered, dateBasis, this.settings.enableGroq && !gathered.localOnly);
     // Changing the default analyzer or disabling cloud analysis must not silently
     // replace an unchanged, previously saved score. Re-evaluate the current
     // local analyzer (and too-short inputs) when its settings change.
@@ -2698,7 +2782,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       previous.analysisSource === "none" ||
       !this.settings.enableGroq && previous.scoreScale === SCORE_MAX && previous.analysisSource === "morning-pages-fallback" &&
       previous.analysisFingerprint !== this.analysisFingerprint(gathered, dateBasis, true));
-    const retryNonGroqResult = (options.force || options.forceGroq || options.onlyFallbacks || this.runtime.pendingDates?.[key]) && this.settings.enableGroq && previous?.status === "complete" && !PROVIDERS.has(previous?.analysisSource) &&
+    const retryNonGroqResult = !gathered.localOnly && (options.force || options.forceGroq || options.onlyFallbacks || this.runtime.pendingDates?.[key]) && this.settings.enableGroq && (previous?.status === "complete" || previous?.analysisSource === "morning-pages-fallback") && !PROVIDERS.has(previous?.analysisSource) &&
       (dateBasis === LEGACY_DATE_BASIS || ["local", "local-fallback", "morning-pages-fallback"].includes(previous?.analysisSource)) &&
       !options.providerDeferred && (options.forceGroq || Date.now() >= this.groqBlockedUntil);
     if (!options.force && !retryNonGroqResult && !localSemanticsChanged && previous?.contentHash === gathered.contentHash) {
@@ -2740,7 +2824,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       let analysisSource;
       let model;
       let providerIssue;
-      const canTryGroq = this.settings.enableGroq && !options.providerDeferred && (options.forceGroq || Date.now() >= this.groqBlockedUntil);
+      const canTryGroq = !gathered.localOnly && this.settings.enableGroq && !options.providerDeferred && (options.forceGroq || Date.now() >= this.groqBlockedUntil);
       if (canTryGroq) {
         try {
           analysis = await this.analyzeWithGroq(date, gathered.analysisText, { ...options, assertCurrent: assertGatheredCurrent });
@@ -2768,7 +2852,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         }
       }
       if (!analysis) {
-        if (this.settings.enableGroq && !providerIssue) {
+        if (!gathered.localOnly && this.settings.enableGroq && !providerIssue) {
           providerIssue = this.runtime.lastGroqIssue || { kind: "paused", provider: this.providerId, message: `${this.provider.name} retry is temporarily paused.` };
           if (!this.runtime.pendingDates?.[key]) this.markDatePending(date, options, "paused");
           if (options.runStats) options.runStats.pending += 1;
@@ -2796,6 +2880,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       ...(sourceRevision ? { sourceRevisionCheckedAt: new Date().toISOString() } : {}),
       contentHash: gathered.contentHash,
       sourcePaths: gathered.sourcePaths,
+      textPipeline: TEXT_PIPELINE_VERSION,
+      coverageLabel: gathered.coverageLabel,
+      localOnly: Boolean(gathered.localOnly),
       analyzedAt: new Date().toISOString(),
       ...(previous?.entryPath ? { entryPath: previous.entryPath } : {})
     });
@@ -3121,7 +3208,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const base = `filters:\n  and:\n    - file.inFolder("${this.entriesFolder}")\n    - type == "automatic-mood-entry"\nproperties:\n  mood:\n    displayName: Mood\n  energy:\n    displayName: Energy\n  connection:\n    displayName: Connection\n  intensity:\n    displayName: Intensity\n  score_scale:\n    displayName: Score scale\n  analysis_source:\n    displayName: Analyzer\nviews:\n  - type: table\n    name: Mood history\n    order:\n      - date\n      - mood\n      - energy\n      - connection\n      - intensity\n      - score_scale\n      - emotions\n      - confidence\n      - analysis_source\n      - source_notes\n`;
     const legacyScoreGuide = `- **Mood:** 1 strongly negative or severe distress; 3 mixed or neutral; 5 strongly positive.\n- **Energy:** 1 depleted or inert; 5 highly activated.\n- **Connection:** 1 isolated or unseen; 5 deeply connected or supported.\n- **Intensity:** 1 emotionally muted; 5 extremely forceful or emotionally charged.`;
     const scoreGuide = `- **Mood:** 1 strongly negative or severe distress, 5–6 mixed or neutral, 10 strongly positive.\n- **Energy:** 1 depleted or inert to 10 highly activated.\n- **Connection:** 1 isolated or unseen to 10 deeply connected or supported.\n- **Intensity:** 1 emotionally muted to 10 extremely forceful or emotionally charged.\n\nThe dashboard converts older 1–5 results for comparison without reanalysis. Older daily exports keep their original values. In daily note properties, a missing score_scale indicates 1–5.`;
-    const methodology = `---\ntype: "guide"\n---\n\n# Mood History methodology\n\n[[${this.outputFolder}/Mood History|Back to Mood History]]\n\n## Date grouping\n\nEligible Markdown notes use an unambiguous date detected in their filename, using the Daily Notes format and common date formats. Undated names use the local calendar day of their Obsidian creation timestamp. Ambiguous numeric dates are skipped by default. Use Ambiguous numeric dates in settings to choose a convention. Include/exclude folder settings determine eligibility; frontmatter dates and aliases do not change the group. Generated Mood History files and notes in the Obsidian trash folder are excluded. Undated notes without a valid creation timestamp are skipped. Records created by earlier filename/frontmatter-based versions are preserved and labeled as legacy in the dashboard. Legacy records are retried with their original saved source notes, while keeping their legacy date.\n\n## Scores\n\n${scoreGuide}\n\n## Evidence rules\n\nThe analyzer consolidates allowed Markdown notes assigned to the same date, removes duplicate paragraphs, and hashes the result. It runs again only when that day's source changes. Empty and image-only dates are recorded as insufficient evidence.\n\nThe prompt distinguishes the author's feelings from quoted text, abstract analysis, negation, and feelings attributed to other people. The result is still an inference. It is not a medical assessment or an objective fact.\n\n## Cloud analysis and fallback\n\nWhen cloud analysis is disabled, unavailable, paused, or returns an unusable response, new or changed writing is scored locally with Morning Pages Analytics built-in feelings and topics word lists and marked Morning Pages fallback. Counts determine mood, energy, connection, and intensity; the result is a low-confidence approximation that does not interpret context or negation. Provider retries respect the existing retry pause; an unchanged saved result is preserved if its retry fails. The API key comes from the selected provider’s desktop environment variable or Obsidian secret storage (1.11.4+). It is never written to plugin data or generated notes. Every completed entry records its analyzer.\n`;
+    const methodology = `---\ntype: "guide"\n---\n\n# Mood History methodology\n\n[[${this.outputFolder}/Mood History|Back to Mood History]]\n\n## Date grouping\n\nEligible Markdown notes use an unambiguous date detected in their filename, using the Daily Notes format and common date formats. Undated names use the local calendar day of their Obsidian creation timestamp. Ambiguous numeric dates are skipped by default. Use Ambiguous numeric dates in settings to choose a convention. Include/exclude folder settings determine eligibility; frontmatter dates and aliases do not change the group. Generated Mood History files and notes in the Obsidian trash folder are excluded. Undated notes without a valid creation timestamp are skipped. Records created by earlier filename/frontmatter-based versions are preserved and labeled as legacy in the dashboard. Legacy records are retried with their original saved source notes, while keeping their legacy date.\n\n## Scores\n\n${scoreGuide}\n\n## Evidence rules\n\nThe analyzer consolidates allowed Markdown notes assigned to the same date, removes duplicate paragraphs, and hashes the result. It runs again only when that day's source changes. Empty and image-only dates are recorded as insufficient evidence.\n\nThe prompt distinguishes the author's feelings from quoted text, abstract analysis, negation, and feelings attributed to other people. The result is still an inference. It is not a medical assessment or an objective fact.\n\n## Cloud analysis and fallback\n\nWhen cloud analysis is disabled, unavailable, paused, or returns an unusable response, new or changed writing is scored locally with Morning Pages Analytics built-in feelings and topics word lists and marked Morning Pages fallback. Counts determine mood, energy, connection, and intensity; the result is a low-confidence estimate using short negation rules and reduced weighting for repeated words. Provider retries respect the existing retry pause; an unchanged saved result is preserved if its retry fails. The API key comes from the selected provider’s desktop environment variable or Obsidian secret storage (1.11.4+). It is never written to plugin data or generated notes. Every completed entry records its analyzer.\n`;
     await this.writeTextFile(this.dashboardPath, this.entryOutput === "daily" ? dashboard : this.compactDashboardText(dashboard), false);
     assertCurrent();
     await this.upgradeDashboardLayout();
@@ -3331,7 +3418,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       rangeState = last?.custom ? { custom: { ...last.custom } } : { days: last?.days ?? 14 };
       this.dashboardRangeStates.set(element, rangeState);
     }
-    if (timestampRecords.length) this.renderTrendChart(wrapper, complete, updateSummaryCards, rangeState, timestampRecords);
+    const plotted = this.settings.hideFallbacks ? complete.filter(record => !["local-fallback", "morning-pages-fallback"].includes(record.analysisSource)) : complete;
+    if (this.settings.hideFallbacks) wrapper.createEl("p", { text: "Fallback scores are hidden in charts and summary cards." });
+    if (timestampRecords.length) this.renderTrendChart(wrapper, plotted, updateSummaryCards, rangeState, timestampRecords);
     else updateSummaryCards(complete);
     wrapper.appendChild(emotionHost);
     if (this.settings.showHistory !== false) this.renderHistoryCards(wrapper, [...timestampRecords, ...partitions.legacy.map(displayScores)]);
@@ -4091,9 +4180,52 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     }
   }
 
+  getDayComparison(date) {
+    const record = this.records[date];
+    if (!record || record.date !== date) return null;
+    return { source: record.analysisSource, score: displayScores(record).moodScore, confidence: record.confidence,
+      personal: this.settings.personalRatings?.[date],
+      paths: [...(record.sourcePaths || [])], coverage: record.coverageLabel };
+  }
+
+  async previewActiveDay() {
+    const date = this.getCreationDateForFile(this.app.workspace.getActiveFile());
+    if (!date) return new Notice("Open an eligible dated note to preview its day.");
+    try {
+      const day = await this.gatherDate(date);
+      day.assertCurrent();
+      const remote = !day.localOnly && this.settings.enableGroq && day.analysisText.length >= this.settings.minimumCharacters;
+      const modal = new Modal(this.app);
+      modal.titleEl.setText("Analysis preview · " + date);
+      modal.contentEl.createEl("p", { text: remote ? this.provider.name + " · potential user prompt. Nothing sent." : "No remote analysis for this day." });
+      modal.contentEl.createEl("p", { text: day.coverageLabel });
+      const list = modal.contentEl.createEl("ul");
+      for (const path of day.sourcePaths) list.createEl("li", { text: path });
+      modal.contentEl.createEl("pre", { text: remote ? this.groqPrompt(date, day.analysisText) : day.analysisText });
+      modal.open();
+    } catch {
+      new Notice("Could not preview this day. Check the files and try again.");
+    }
+  }
+
   renderRecordDetails(card, record) {
     const details = card.createEl("details", { cls: "auto-mood-record-details" });
     details.createEl("summary", { text: "Signals and source notes" });
+    if (record.dateBasis === CURRENT_DATE_BASIS) {
+      const label = details.createEl("label", { text: "My mood · " });
+      const select = label.createEl("select", { attr: { "aria-label": "My mood for " + record.date } });
+      select.createEl("option", { text: "Unrated", attr: { value: "" } });
+      for (let score = 1; score <= SCORE_MAX; score++) select.createEl("option", { text: score + "/10", attr: { value: String(score) } });
+      select.value = String(this.settings.personalRatings?.[record.date] || "");
+      select.addEventListener("change", async () => {
+        const ratings = { ...this.settings.personalRatings };
+        if (select.value) ratings[record.date] = Number(select.value);
+        else delete ratings[record.date];
+        await this.updateSetting("personalRatings", ratings);
+      });
+    }
+    if (record.model) details.createEl("p", { text: "Analyzer · " + record.model });
+    if (record.coverageLabel) details.createEl("p", { text: record.coverageLabel + (record.localOnly ? " · local only" : "") });
     if (record.confidence || record.confidenceReason) details.createEl("p", { text: `Confidence: ${record.confidence || "unspecified"}. ${record.confidenceReason || ""}` });
     const list = details.createEl("ul");
     for (const driver of record.drivers || []) list.createEl("li", { text: driver });
@@ -4168,6 +4300,19 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
           await this.plugin.updateFolderFilter("excludeFolders", value);
         }));
     updateScopeEditors();
+    let localDraft = (this.plugin.settings.localFolders || []).join("\n");
+    new Setting(notes).setClass("auto-mood-setting-stacked").setName("Local-only folders")
+      .setDesc("One included folder per line. A matching note keeps the entire day offline, including retries. You can also set mood-local-only: true in note properties. Save before adding private writing.")
+      .addTextArea(area => area.setPlaceholder("Private").setValue(localDraft).onChange(value => { localDraft = value; }))
+      .addButton(button => button.setButtonText("Save local rules").onClick(async () => {
+        if (await this.plugin.updateSetting("localFolders", localDraft)) new Notice("Local-only folders saved.");
+      }));
+    new Setting(notes).setName("Hide fallback scores in trends").setDesc("Keep the full day history while filtering charts and summary cards.")
+      .addToggle(toggle => toggle.setValue(Boolean(this.plugin.settings.hideFallbacks)).onChange(value => this.plugin.updateSetting("hideFallbacks", value)));
+    new Setting(notes).setName("Sample long notes").setDesc("When the daily limit is reached, include the beginning, middle and end of longer notes. Off uses the beginning.")
+      .addToggle(toggle => toggle.setValue(Boolean(this.plugin.settings.sampleLongNotes)).onChange(value => this.plugin.updateSetting("sampleLongNotes", value)));
+    new Setting(notes).setName("Preview active note’s day").setDesc("View filtered text and sources without sending a request.")
+      .addButton(button => button.setButtonText("Preview").onClick(() => this.plugin.previewActiveDay()));
     notes.createEl("p", {
       text: "Folder changes apply to future scans and reanalysis. Saved history is preserved; Analyze changed recalculates eligible dates. Remove older entries manually if you want to delete their previous results."
     });
