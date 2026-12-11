@@ -1,6 +1,6 @@
 # 3.3.0 · Local-only days and transparent scoring
 
-Implementation complete. Release verification pending. See [release notes](RELEASE_NOTES_3.3.0.md) for scope. Native Obsidian interaction remains unverified.
+100% of this release scope complete. [Version 3.3.0](https://github.com/remriel/automatic-mood-history/releases/tag/3.3.0) published from 6495f0f by the [release workflow](https://github.com/remriel/automatic-mood-history/actions/runs/48892382538). Functional tests, release audit, four layout suites, CI and all three asset digests passed. All three plugin files match the local build after line-ending normalization. See [release notes](RELEASE_NOTES_3.3.0.md) for scope. Native Obsidian interaction remains unverified.
 
 # Dashboard note width, 3.2.6
 
