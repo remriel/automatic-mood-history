@@ -1,3 +1,7 @@
+# 3.5.0
+
+- Add **2 years** and **3 years** to the dashboard Date range dropdown and opening range preferences. The new presets show 730 or 1,095 inclusive days and automatically group by month.
+
 # 3.4.0
 
 - Jump to the highest, lowest and latest daily score or largest comparable day-to-day change within the date range. Choose any visible metric.

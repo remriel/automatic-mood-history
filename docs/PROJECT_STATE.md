@@ -1,3 +1,8 @@
+# 3.5.0 | Multi-year ranges
+
+- The dashboard and its opening range settings share one option list. 2 years (730 days) and 3 years (1,095 days) reuse existing rolling day, month grouping, navigation, and persistence logic. No changes to scoring, data retention, or analysis.
+- The dashboard fixture checks before/after boundaries, navigation, reload and explicit defaults. No live vault install.
+
 # 3.4.0 | Daily highlights
 
 **RESUME HERE** Test keyboard navigation, source opening, high-contrast focus and pane refresh in a disposable Obsidian Desktop vault. Do not migrate existing data. No live install. CI should publish the 3.4.0 tag and attest the three assets when the manifest change reaches main.
