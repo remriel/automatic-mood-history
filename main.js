@@ -3374,9 +3374,12 @@ class AutomaticMoodHistoryPlugin extends Plugin {
 
     if (!records.length) {
       const needsFolders = this.settings.folderScope === "include" && !this.settings.includeFolders?.length;
-      wrapper.createDiv({ cls: "auto-mood-empty", text: needsFolders
-        ? "No history yet. Add folders under Include folders in Settings, then run Analyze changed."
-        : "No history yet. Run Analyze changed to build it." });
+      const welcome = wrapper.createDiv({ cls: "auto-mood-empty" });
+      welcome.createEl("strong", { text: "No history yet" });
+      welcome.createDiv({ text: needsFolders
+        ? "Choose folders in Settings → Notes & analysis, then select Analyze changed above."
+        : "Review your folders in Settings → Notes & analysis, then select Analyze changed above." });
+      welcome.createDiv({ text: "Notes from the same date appear together. Select a day on the chart to open its notes." });
       if (this.app?.vault?.getMarkdownFiles) {
         const restoreActions = wrapper.createDiv({ cls: "auto-mood-actions" });
         const restoreButton = restoreActions.createEl("button", { text: "Restore from monthly notes", attr: { type: "button" } });
@@ -3508,7 +3511,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
 
   renderTrendChart(parent, records, updateSummaryCards, rangeState = { days: 14 }, observed = records) {
     const section = parent.createDiv({ cls: "auto-mood-section" });
-    section.createEl("h3", { text: "TREND" });
+    const title = section.createEl("h3", { cls: "auto-mood-trend-title" });
+    title.createEl("span", { text: "Trend" });
+    const tally = title.createEl("span", { attr: { "aria-live": "polite" } });
     const rangeText = section.createEl("p", { cls: "auto-mood-chart-range" });
     const controls = section.createDiv({ cls: "auto-mood-trend-controls" });
     const filters = controls.createDiv({ cls: "auto-mood-trend-filters" });
@@ -3538,7 +3543,8 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const rollingOptions = { off: "0", auto: "auto", days7: "7", days30: "30" };
     smoothing.value = rangeState.rolling ?? rollingOptions[this.settings.trendRolling ?? DEFAULT_SETTINGS.trendRolling];
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])], "auto-mood-method-field");
-    let bounds, shown, buckets, unit, rolling, insufficient, excluded, latest;
+    if (rangeState.method && Array.from(source.children).some(option => option.value === rangeState.method)) source.value = rangeState.method;
+    let bounds, shown, buckets, unit, rolling, latest;
     const refresh = () => {
       bounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
       const span = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
@@ -3551,8 +3557,17 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const latestEligible = filtered[filtered.length - 1];
       latest = latestEligible && inside(latestEligible) ? latestEligible : null;
       const unscoredDates = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).map(record => record.date);
-      insufficient = unscoredDates.length;
-      excluded = records.filter(inside).length - shown.length;
+      const insufficient = unscoredDates.length;
+      // The chart input already omits hidden fallbacks. Count those as filtered, not gaps.
+      const excluded = observed.filter(record => inside(record) && record.status === "complete" &&
+        !hasNoEmotionalEvidence(record) && Number.isFinite(record.moodScore)).length - shown.length;
+      const missing = span - shown.length - insufficient - excluded;
+      tally.setText(shown.length + " of " + span + (span === 1 ? " day scored" : " days scored"));
+      rangeText.setText([
+        bounds.start + " to " + bounds.end, "Grouped by " + unit, rolling && rolling + "-day mean",
+        insufficient && insufficient + " insufficient evidence", excluded && excluded + " filtered",
+        missing && missing + " missing"
+      ].filter(Boolean).join(" · "));
       buckets = trendBuckets(shown, bounds, unit, rolling);
       updateSummaryCards(shown, { ...bounds, unit, unscoredDates });
     };
@@ -3669,6 +3684,95 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const tooltipDate = tooltip.createEl("strong");
     const tooltipScores = tooltip.createEl("div");
     const tooltipPeriod = tooltip.createEl("div", { cls: "auto-mood-tooltip-period" });
+    // Compare recorded days, not group means. Jump targets stay valid only for this
+    // pane's exact filtered records and metric. Keep the controls mounted for focus.
+    const jumps = section.createDiv({ cls: "auto-mood-jumps", attr: { role: "group", "aria-label": "Explore daily scores in this range" } });
+    const choose = jumps.createEl("label", { text: "Jump to a day" });
+    const metric = choose.createEl("select", { cls: "auto-mood-jump-metric", attr: { "aria-label": "Explore metric" } });
+    const help = section.createEl("p", { cls: "auto-mood-jump-help" });
+    let chosenJump;
+    const targets = ["high", "low", "shift", "latest"].map(kind => {
+      const button = jumps.createEl("button", { attr: { type: "button", "data-jump": kind } });
+      const caption = button.createEl("span");
+      const value = button.createEl("strong");
+      const date = button.createEl("span", { cls: "auto-mood-jump-date" });
+      const target = { button, caption, value, date };
+      button.addEventListener("click", () => {
+        if (target.index == null) return;
+        chosenJump = target;
+        selectDate(target.index);
+        redraw();
+      });
+      return target;
+    });
+    metric.addEventListener("change", () => { rangeState.jumpMetric = metric.value; redraw(); });
+    let cachedRecords, cachedMetric, cachedSeries;
+    const syncJumps = active => {
+      jumps.hidden = !active.length || !shown.length || this.settings.showDayExplorer === false;
+      help.hidden = jumps.hidden;
+      if (jumps.hidden) return;
+      const signature = active.map(([, key]) => key).join(",");
+      const [label, key, color] = active.find(([, key]) => key === rangeState.jumpMetric) || active[0];
+      if (signature !== cachedSeries) {
+        metric.empty();
+        for (const [name, id] of active) metric.createEl("option", { text: name, attr: { value: id } });
+        cachedSeries = signature;
+      }
+      metric.value = key;
+      if (shown !== cachedRecords || key !== cachedMetric) {
+        chosenJump = null;
+        cachedRecords = shown;
+        cachedMetric = key;
+        jumps.style.setProperty("--jump-color", color);
+        let high, low, shift, last, largest = 0;
+        shown.forEach((record, index) => {
+          const score = record[key];
+          if (!Number.isFinite(score)) return;
+          last = index;
+          if (high == null || score >= shown[high][key]) high = index;
+          if (low == null || score <= shown[low][key]) low = index;
+          const prior = shown[index - 1];
+          if (!Number.isFinite(prior?.[key]) || !record.analysisSource ||
+              trendTime(record.date) - trendTime(prior.date) !== TREND_DAY || method(record) !== method(prior)) return;
+          const change = Math.abs(score - prior[key]);
+          if (change > 0 && change >= largest) { largest = change; shift = index; }
+        });
+        const distinct = high !== low;
+        const show = (target, index, title, score) => {
+          target.index = index;
+          target.button.hidden = index == null;
+          if (index == null) return;
+          const day = shown[index];
+          const detail = score || day[key] + "/" + SCORE_MAX;
+          target.caption.setText(title);
+          target.value.setText(detail);
+          target.date.setText(day.date);
+          const dates = title === "Biggest shift" ? shown[index - 1].date + " to " + day.date : day.date;
+          const description = title + " · " + label + " " + detail + " · " + dates;
+          target.button.setAttribute("title", description);
+          target.button.setAttribute("aria-label", description);
+        };
+        show(targets[0], distinct ? high : null, "High");
+        show(targets[1], distinct ? low : null, "Low");
+        show(targets[2], shift, "Biggest shift", shift == null ? null : shown[shift - 1][key] + " → " + shown[shift][key]);
+        show(targets[3], last, "Latest");
+        if (last == null) {
+          targets[3].caption.setText("No daily scores");
+          targets[3].value.setText(label);
+          targets[3].date.setText("");
+          targets[3].button.removeAttribute("title");
+          targets[3].button.setAttribute("aria-label", "No daily scores for " + label);
+          targets[3].button.hidden = false;
+        }
+        targets[3].button.disabled = last == null;
+        help.setText("Select a day on the chart or use the arrow keys." +
+          (shift != null ? " Biggest shift compares consecutive days scored the same way." : "") +
+          (distinct ? " Ties show the latest date." : ""));
+      }
+      // One date can be both a low and the end of the largest shift.
+      if (chosenJump?.index !== selected) chosenJump = targets[3].index === selected ? targets[3] : targets.find(target => target.index === selected);
+      for (const target of targets) target.button.setAttribute("aria-current", String(target === chosenJump));
+    };
     const selection = section.createDiv({ cls: "auto-mood-trend-selection" });
     const selectedDate = selection.createEl("strong", { attr: { "aria-live": "polite" } });
     const sourceLinks = selection.createDiv({ cls: "auto-mood-trend-sources" });
@@ -3803,8 +3907,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const dateLabel = record ? `Selected date · ${record.date}` : "";
       if (selectedDate.textContent !== dateLabel) selectedDate.setText(dateLabel);
       updateSourceLinks(record);
-      const days = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
-      rangeText.setText(days + " days · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing · grouped by " + unit + (rolling ? " · " + rolling + "-day mean" : ""));
       if (shown.length) updateReadout();
       else {
         readout.empty();
@@ -3814,6 +3916,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       const hidden = new Set(this.hiddenTrendSeries);
       const active = series.filter(([, property]) => !hidden.has(property));
+      syncJumps(active);
       const fullScale = rangeState.fullScale ?? (this.settings.trendScale === "full");
       const activeFields = active.map(([, property]) => property);
       const [min, max] = trendDomain(buckets, activeFields, latest, fullScale);
@@ -3828,7 +3931,20 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       chartView.noScoreMessage = hasScores ? "" : shown.length ? "No scores for the visible metrics in this range." : "No scored days in this range.";
       if (hasScores) svg.removeAttribute("hidden");
       else svg.setAttribute("hidden", "");
-      chartView.description = "Mood, energy, connection, and intensity scores by date. Select a recorded day to see its scores and emotions below." + (scaleText ? " " + scaleDescription.textContent : "");
+      if (hasScores && record) {
+        const scores = active.filter(([, key]) => Number.isFinite(record[key]))
+          .map(([label, key]) => label + " " + record[key] + "/" + SCORE_MAX);
+        svg.setAttribute("role", "slider");
+        svg.setAttribute("tabindex", "0");
+        svg.setAttribute("aria-valuemin", "1");
+        svg.setAttribute("aria-valuemax", String(shown.length));
+        svg.setAttribute("aria-valuenow", String(selected + 1));
+        svg.setAttribute("aria-valuetext", [record.date, ...scores].join(", "));
+      } else {
+        svg.setAttribute("role", "img");
+        for (const attr of ["tabindex", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) svg.removeAttribute(attr);
+      }
+      chartView.description = "Mood, energy, connection, and intensity scores by date. Use arrows to move between scores, Home for first or End for last." + (scaleText ? " " + scaleDescription.textContent : "");
       svg.replaceChildren();
       if (!hasScores) {
         this.updateChartSeriesVisibility();
@@ -3909,6 +4025,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     redraw = () => draw(chart.clientWidth || previousWidth || 640);
     for (const select of [aggregation, smoothing, source]) select.addEventListener("change", () => {
       if (select === aggregation) rangeState.grouping = aggregation.value;
+      if (select === source) rangeState.method = source.value;
       if (select === smoothing) rangeState.rolling = smoothing.value;
       refresh(); refreshSelection(); redraw();
     });
@@ -3951,6 +4068,15 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       tooltip.style.top = `${Math.max(0, Math.min(pointerY + 12, chart.clientHeight - offsetHeight))}px`;
     });
     svg.addEventListener("pointerleave", () => { tooltip.hidden = true; });
+    svg.addEventListener("keydown", event => {
+      if (!shown.length || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const index = { ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1,
+        ArrowUp: selected + 1, Home: 0, End: shown.length - 1 }[event.key];
+      if (!Number.isInteger(index)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (index !== selected && index >= 0 && index < shown.length) { selectDate(index); redraw(); }
+    });
     svg.addEventListener("click", event => {
       const index = dayAtPointer(event);
       if (index === undefined || index < 0) return;

@@ -50,6 +50,14 @@ Earlier 1–5 scores display on the 1–10 chart while their original values sta
 
 Filter by **Scoring method** to compare the same analyzer, model, and original scale. Use **Explore period** and **Recorded date** for coverage, recorded scores, and emotions.
 
+### Find a day without scanning the whole chart
+
+The Trend heading counts scored days in the current window. **Filtered** days have scores hidden by your scoring method or fallback settings. **Insufficient evidence** means the notes did not support a score. **Missing** means there is no eligible result for that date.
+
+Under the chart, choose a visible metric in **Jump to a day**. Select **High**, **Low**, **Biggest shift** or **Latest** to see the individual day and open its source notes. Grouping and smoothing do not change these shortcuts. High and low use displayed daily scores, which can include multiple methods if you choose All methods. Biggest shift selects the later of two consecutive dates with the largest nonzero score change for the same analyzer, model and original scale. Ties select the most recent date. Shortcuts without enough data disappear. The scores describe signals in notes, not a diagnosis or an explanation of what caused a change.
+
+Focus the chart and use Left/Right to step through scored days, skipping gaps. Home and End select the first and last scored days in the range. The shortcuts follow the day explorer visibility setting.
+
 ## Monthly notes
 
 With **Monthly notes** selected, each saved analysis updates its month. A completed scan also checks every month against saved history, even if the analysis found no changed notes. If a generated monthly note contains edits, the plugin saves and verifies an exact copy in **Preserved monthly notes** before refreshing the regular month. An unrelated file, an unreadable recovery block, or an export with newer or missing history stays in place for review.

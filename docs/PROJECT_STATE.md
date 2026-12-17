@@ -1,3 +1,12 @@
+# 3.4.0 | Daily highlights
+
+**RESUME HERE** Test keyboard navigation, source opening, high-contrast focus and pane refresh in a disposable Obsidian Desktop vault. Do not migrate existing data. No live install. CI should publish the 3.4.0 tag and attest the three assets when the manifest change reaches main.
+
+- The existing dashboard in src/main.js keeps pane-local chart state. Coverage compares visible results to eligible observed scores so a hidden fallback is no longer counted missing. A scoring filter survives re-render while its option exists.
+- Jump buttons index the daily series before grouping, cache by visible records and metric, and reuse the existing selection and source checks. Largest shifts require adjacent calendar days with the same scoring method. Ties select the latest day. The score data, providers, saved settings format and network access are unchanged.
+- Keyboard controls operate directly on the SVG; its focus remains intact across chart redraws. styles.css reflows the controls, with icon and highlight indicating a single selected shortcut even when multiple shortcuts target that day.
+- Run npm test, npm run test:layout, npm run audit:release. The range suite uses the built bundle. tests/explore-day.test.js uses the synthetic Obsidian adapter; this is not native screen-reader verification.
+
 # 3.3.0 · Local-only days and transparent scoring
 
 src/sentiment-core.js filters comments and samples optional long inputs. src/main.js enforces day-wide local routing before provider calls, checks in-flight consent and exposes getDayComparison. src/morning-pages-fallback.js uses the matching 0.7.0 analyzer. Per-date ratings live in settings. tests/privacy.test.js covers mixed days, property overrides, retries, comment handling, score preservation and sampling.
