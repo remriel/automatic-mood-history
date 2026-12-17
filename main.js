@@ -3689,13 +3689,17 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const jumps = section.createDiv({ cls: "auto-mood-jumps", attr: { role: "group", "aria-label": "Explore daily scores in this range" } });
     const choose = jumps.createEl("label", { text: "Jump to a day" });
     const metric = choose.createEl("select", { cls: "auto-mood-jump-metric", attr: { "aria-label": "Explore metric" } });
+    const help = section.createEl("p", { cls: "auto-mood-jump-help" });
+    let chosenJump;
     const targets = ["high", "low", "shift", "latest"].map(kind => {
       const button = jumps.createEl("button", { attr: { type: "button", "data-jump": kind } });
       const caption = button.createEl("span");
       const value = button.createEl("strong");
-      const target = { button, caption, value };
+      const date = button.createEl("span", { cls: "auto-mood-jump-date" });
+      const target = { button, caption, value, date };
       button.addEventListener("click", () => {
         if (target.index == null) return;
+        chosenJump = target;
         selectDate(target.index);
         redraw();
       });
@@ -3705,6 +3709,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     let cachedRecords, cachedMetric, cachedSeries;
     const syncJumps = active => {
       jumps.hidden = !active.length || !shown.length || this.settings.showDayExplorer === false;
+      help.hidden = jumps.hidden;
       if (jumps.hidden) return;
       const signature = active.map(([, key]) => key).join(",");
       const [label, key, color] = active.find(([, key]) => key === rangeState.jumpMetric) || active[0];
@@ -3715,6 +3720,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       metric.value = key;
       if (shown !== cachedRecords || key !== cachedMetric) {
+        chosenJump = null;
         cachedRecords = shown;
         cachedMetric = key;
         jumps.style.setProperty("--jump-color", color);
@@ -3740,6 +3746,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
           const detail = score || day[key] + "/" + SCORE_MAX;
           target.caption.setText(title);
           target.value.setText(detail);
+          target.date.setText(day.date);
           const dates = title === "Biggest shift" ? shown[index - 1].date + " to " + day.date : day.date;
           const description = title + " · " + label + " " + detail + " · " + dates;
           target.button.setAttribute("title", description);
@@ -3752,13 +3759,19 @@ class AutomaticMoodHistoryPlugin extends Plugin {
         if (last == null) {
           targets[3].caption.setText("No daily scores");
           targets[3].value.setText(label);
+          targets[3].date.setText("");
           targets[3].button.removeAttribute("title");
           targets[3].button.setAttribute("aria-label", "No daily scores for " + label);
           targets[3].button.hidden = false;
         }
         targets[3].button.disabled = last == null;
+        help.setText("Select a day on the chart or use the arrow keys." +
+          (shift != null ? " Biggest shift compares consecutive days scored the same way." : "") +
+          (distinct ? " Ties show the latest date." : ""));
       }
-      for (const target of targets) target.button.setAttribute("aria-current", String(target.index === selected));
+      // One date can be both a low and the end of the largest shift.
+      if (chosenJump?.index !== selected) chosenJump = targets[3].index === selected ? targets[3] : targets.find(target => target.index === selected);
+      for (const target of targets) target.button.setAttribute("aria-current", String(target === chosenJump));
     };
     const selection = section.createDiv({ cls: "auto-mood-trend-selection" });
     const selectedDate = selection.createEl("strong", { attr: { "aria-live": "polite" } });
@@ -3918,7 +3931,20 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       chartView.noScoreMessage = hasScores ? "" : shown.length ? "No scores for the visible metrics in this range." : "No scored days in this range.";
       if (hasScores) svg.removeAttribute("hidden");
       else svg.setAttribute("hidden", "");
-      chartView.description = "Mood, energy, connection, and intensity scores by date. Select a recorded day to see its scores and emotions below." + (scaleText ? " " + scaleDescription.textContent : "");
+      if (hasScores && record) {
+        const scores = active.filter(([, key]) => Number.isFinite(record[key]))
+          .map(([label, key]) => label + " " + record[key] + "/" + SCORE_MAX);
+        svg.setAttribute("role", "slider");
+        svg.setAttribute("tabindex", "0");
+        svg.setAttribute("aria-valuemin", "1");
+        svg.setAttribute("aria-valuemax", String(shown.length));
+        svg.setAttribute("aria-valuenow", String(selected + 1));
+        svg.setAttribute("aria-valuetext", [record.date, ...scores].join(", "));
+      } else {
+        svg.setAttribute("role", "img");
+        for (const attr of ["tabindex", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"]) svg.removeAttribute(attr);
+      }
+      chartView.description = "Mood, energy, connection, and intensity scores by date. Use arrows to move between scores, Home for first or End for last." + (scaleText ? " " + scaleDescription.textContent : "");
       svg.replaceChildren();
       if (!hasScores) {
         this.updateChartSeriesVisibility();
@@ -4042,6 +4068,15 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       tooltip.style.top = `${Math.max(0, Math.min(pointerY + 12, chart.clientHeight - offsetHeight))}px`;
     });
     svg.addEventListener("pointerleave", () => { tooltip.hidden = true; });
+    svg.addEventListener("keydown", event => {
+      if (!shown.length || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const index = { ArrowLeft: selected - 1, ArrowDown: selected - 1, ArrowRight: selected + 1,
+        ArrowUp: selected + 1, Home: 0, End: shown.length - 1 }[event.key];
+      if (!Number.isInteger(index)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (index !== selected && index >= 0 && index < shown.length) { selectDate(index); redraw(); }
+    });
     svg.addEventListener("click", event => {
       const index = dayAtPointer(event);
       if (index === undefined || index < 0) return;
