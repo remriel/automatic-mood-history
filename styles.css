@@ -1124,3 +1124,37 @@
   font-size: 1rem;
 }
 .auto-mood-trend-title span:last-child { font-size: .875rem; font-variant-numeric: tabular-nums; }
+
+.auto-mood-jumps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+.auto-mood-jumps[hidden], .auto-mood-jumps button[hidden] { display: none; }
+.auto-mood-jumps label, .auto-mood-jumps button {
+  display: grid;
+  justify-items: start;
+  align-content: center;
+  gap: 2px;
+  height: auto;
+  min-height: 48px;
+  white-space: normal;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--amh-text);
+}
+.auto-mood-jumps select { width: 100%; font: inherit; min-height: 30px; }
+.auto-mood-jumps button {
+  background: var(--amh-surface-alt);
+  border: 1px solid var(--amh-frame);
+  border-inline-start: 4px solid var(--jump-color);
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.auto-mood-jumps button strong { color: inherit; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.auto-mood-jumps button[aria-current="true"], .auto-mood-jumps button:hover:not(:disabled) {
+  background: var(--amh-yellow);
+  color: var(--amh-on-accent);
+}

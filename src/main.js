@@ -2365,6 +2365,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const rollingOptions = { off: "0", auto: "auto", days7: "7", days30: "30" };
     smoothing.value = rangeState.rolling ?? rollingOptions[this.settings.trendRolling ?? DEFAULT_SETTINGS.trendRolling];
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])], "auto-mood-method-field");
+    if (rangeState.method && Array.from(source.children).some(option => option.value === rangeState.method)) source.value = rangeState.method;
     let bounds, shown, buckets, unit, rolling, latest;
     const refresh = () => {
       bounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
@@ -2505,6 +2506,82 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const tooltipDate = tooltip.createEl("strong");
     const tooltipScores = tooltip.createEl("div");
     const tooltipPeriod = tooltip.createEl("div", { cls: "auto-mood-tooltip-period" });
+    // Compare recorded days, not group means. Jump targets stay valid only for this
+    // pane's exact filtered records and metric. Keep the controls mounted for focus.
+    const jumps = section.createDiv({ cls: "auto-mood-jumps", attr: { role: "group", "aria-label": "Explore daily scores in this range" } });
+    const choose = jumps.createEl("label", { text: "Jump to a day" });
+    const metric = choose.createEl("select", { cls: "auto-mood-jump-metric", attr: { "aria-label": "Explore metric" } });
+    const targets = ["high", "low", "shift", "latest"].map(kind => {
+      const button = jumps.createEl("button", { attr: { type: "button", "data-jump": kind } });
+      const caption = button.createEl("span");
+      const value = button.createEl("strong");
+      const target = { button, caption, value };
+      button.addEventListener("click", () => {
+        if (target.index == null) return;
+        selectDate(target.index);
+        redraw();
+      });
+      return target;
+    });
+    metric.addEventListener("change", () => { rangeState.jumpMetric = metric.value; redraw(); });
+    let cachedRecords, cachedMetric, cachedSeries;
+    const syncJumps = active => {
+      jumps.hidden = !active.length || !shown.length || this.settings.showDayExplorer === false;
+      if (jumps.hidden) return;
+      const signature = active.map(([, key]) => key).join(",");
+      const [label, key, color] = active.find(([, key]) => key === rangeState.jumpMetric) || active[0];
+      if (signature !== cachedSeries) {
+        metric.empty();
+        for (const [name, id] of active) metric.createEl("option", { text: name, attr: { value: id } });
+        cachedSeries = signature;
+      }
+      metric.value = key;
+      if (shown !== cachedRecords || key !== cachedMetric) {
+        cachedRecords = shown;
+        cachedMetric = key;
+        jumps.style.setProperty("--jump-color", color);
+        let high, low, shift, last, largest = 0;
+        shown.forEach((record, index) => {
+          const score = record[key];
+          if (!Number.isFinite(score)) return;
+          last = index;
+          if (high == null || score >= shown[high][key]) high = index;
+          if (low == null || score <= shown[low][key]) low = index;
+          const prior = shown[index - 1];
+          if (!Number.isFinite(prior?.[key]) || !record.analysisSource ||
+              trendTime(record.date) - trendTime(prior.date) !== TREND_DAY || method(record) !== method(prior)) return;
+          const change = Math.abs(score - prior[key]);
+          if (change > 0 && change >= largest) { largest = change; shift = index; }
+        });
+        const distinct = high !== low;
+        const show = (target, index, title, score) => {
+          target.index = index;
+          target.button.hidden = index == null;
+          if (index == null) return;
+          const day = shown[index];
+          const detail = score || day[key] + "/" + SCORE_MAX;
+          target.caption.setText(title);
+          target.value.setText(detail);
+          const dates = title === "Biggest shift" ? shown[index - 1].date + " to " + day.date : day.date;
+          const description = title + " · " + label + " " + detail + " · " + dates;
+          target.button.setAttribute("title", description);
+          target.button.setAttribute("aria-label", description);
+        };
+        show(targets[0], distinct ? high : null, "High");
+        show(targets[1], distinct ? low : null, "Low");
+        show(targets[2], shift, "Biggest shift", shift == null ? null : shown[shift - 1][key] + " → " + shown[shift][key]);
+        show(targets[3], last, "Latest");
+        if (last == null) {
+          targets[3].caption.setText("No daily scores");
+          targets[3].value.setText(label);
+          targets[3].button.removeAttribute("title");
+          targets[3].button.setAttribute("aria-label", "No daily scores for " + label);
+          targets[3].button.hidden = false;
+        }
+        targets[3].button.disabled = last == null;
+      }
+      for (const target of targets) target.button.setAttribute("aria-current", String(target.index === selected));
+    };
     const selection = section.createDiv({ cls: "auto-mood-trend-selection" });
     const selectedDate = selection.createEl("strong", { attr: { "aria-live": "polite" } });
     const sourceLinks = selection.createDiv({ cls: "auto-mood-trend-sources" });
@@ -2648,6 +2725,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       }
       const hidden = new Set(this.hiddenTrendSeries);
       const active = series.filter(([, property]) => !hidden.has(property));
+      syncJumps(active);
       const fullScale = rangeState.fullScale ?? (this.settings.trendScale === "full");
       const activeFields = active.map(([, property]) => property);
       const [min, max] = trendDomain(buckets, activeFields, latest, fullScale);
@@ -2743,6 +2821,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     redraw = () => draw(chart.clientWidth || previousWidth || 640);
     for (const select of [aggregation, smoothing, source]) select.addEventListener("change", () => {
       if (select === aggregation) rangeState.grouping = aggregation.value;
+      if (select === source) rangeState.method = source.value;
       if (select === smoothing) rangeState.rolling = smoothing.value;
       refresh(); refreshSelection(); redraw();
     });
