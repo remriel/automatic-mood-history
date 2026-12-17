@@ -269,3 +269,36 @@ plugin.settings.hiddenChartSeries.push("connectionScore");
 plugin.updateChartSeriesVisibility();
 assert(byClass("auto-mood-chart-empty").some(element => !element.hidden && element.textContent.includes("All lines are hidden")));
 console.log("PASS shared detail, full scale, stable axes, hidden series, extrema, latest date and empty states");
+
+{
+  // Hidden fallback scores are not missing days. Count each date exactly once.
+  const demo = new Mood();
+  demo.settings = { enableGroq: false, hideFallbacks: true, defaultRange: 7 };
+  demo.runtime = {}; demo.app = {};
+  demo.records = {};
+  const el = new Element(); el.rootConnected = true;
+  demo.renderDashboard(el);
+  assert.match(el.textContent, /Analyze changed/);
+  for (const [offset, source] of ["local", "local-fallback", "none", "groq"].entries()) {
+    const date = dateAt(offset);
+    demo.records[date] = { date, dateBasis: "detected-note-date", analysisSource: source,
+      scoreScale: 10, status: source === "none" ? "insufficient" : "complete",
+      moodScore: source === "none" ? null : 6, emotions: ["joy"] };
+  }
+  const summary = () => el.walk().find(node => node.classList.contains("auto-mood-chart-range")).textContent;
+  demo.renderDashboard(el);
+  assert.match(summary(), /1 filtered/);
+  assert.match(summary(), /3 missing/);
+  assert.match(el.textContent, /2 of 7 days scored/);
+  const filter = el.walk().find(node => node.getAttribute("aria-label") === "Scoring method");
+  filter.value = filter.children.find(option => option.value.startsWith("groq")).value;
+  filter.trigger("change");
+  assert.match(summary(), /2 filtered/);
+  assert.match(summary(), /3 missing/);
+  assert.match(el.textContent, /1 of 7 days scored/);
+  demo.settings.hideFallbacks = false;
+  demo.renderDashboard(el);
+  assert.doesNotMatch(summary(), /0 filtered/);
+  assert.match(el.textContent, /3 of 7 days scored/);
+  console.log("PASS range coverage separates filtered, insufficient and absent days");
+}

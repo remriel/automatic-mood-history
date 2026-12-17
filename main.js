@@ -3374,9 +3374,12 @@ class AutomaticMoodHistoryPlugin extends Plugin {
 
     if (!records.length) {
       const needsFolders = this.settings.folderScope === "include" && !this.settings.includeFolders?.length;
-      wrapper.createDiv({ cls: "auto-mood-empty", text: needsFolders
-        ? "No history yet. Add folders under Include folders in Settings, then run Analyze changed."
-        : "No history yet. Run Analyze changed to build it." });
+      const welcome = wrapper.createDiv({ cls: "auto-mood-empty" });
+      welcome.createEl("strong", { text: "No history yet" });
+      welcome.createDiv({ text: needsFolders
+        ? "Choose folders in Settings → Notes & analysis, then select Analyze changed above."
+        : "Review your folders in Settings → Notes & analysis, then select Analyze changed above." });
+      welcome.createDiv({ text: "Notes from the same date appear together. Select a day on the chart to open its notes." });
       if (this.app?.vault?.getMarkdownFiles) {
         const restoreActions = wrapper.createDiv({ cls: "auto-mood-actions" });
         const restoreButton = restoreActions.createEl("button", { text: "Restore from monthly notes", attr: { type: "button" } });
@@ -3508,7 +3511,9 @@ class AutomaticMoodHistoryPlugin extends Plugin {
 
   renderTrendChart(parent, records, updateSummaryCards, rangeState = { days: 14 }, observed = records) {
     const section = parent.createDiv({ cls: "auto-mood-section" });
-    section.createEl("h3", { text: "TREND" });
+    const title = section.createEl("h3", { cls: "auto-mood-trend-title" });
+    title.createEl("span", { text: "Trend" });
+    const tally = title.createEl("span", { attr: { "aria-live": "polite" } });
     const rangeText = section.createEl("p", { cls: "auto-mood-chart-range" });
     const controls = section.createDiv({ cls: "auto-mood-trend-controls" });
     const filters = controls.createDiv({ cls: "auto-mood-trend-filters" });
@@ -3538,7 +3543,7 @@ class AutomaticMoodHistoryPlugin extends Plugin {
     const rollingOptions = { off: "0", auto: "auto", days7: "7", days30: "30" };
     smoothing.value = rangeState.rolling ?? rollingOptions[this.settings.trendRolling ?? DEFAULT_SETTINGS.trendRolling];
     const source = choice("Scoring method", [["","All methods"], ...Array.from(new Set(records.map(method))).sort().map(name => [name,name])], "auto-mood-method-field");
-    let bounds, shown, buckets, unit, rolling, insufficient, excluded, latest;
+    let bounds, shown, buckets, unit, rolling, latest;
     const refresh = () => {
       bounds = rangeState.custom || windowBounds(rangeState.days ?? 14);
       const span = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
@@ -3551,8 +3556,17 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const latestEligible = filtered[filtered.length - 1];
       latest = latestEligible && inside(latestEligible) ? latestEligible : null;
       const unscoredDates = observed.filter(record => inside(record) && (record.status === "insufficient" || hasNoEmotionalEvidence(record))).map(record => record.date);
-      insufficient = unscoredDates.length;
-      excluded = records.filter(inside).length - shown.length;
+      const insufficient = unscoredDates.length;
+      // The chart input already omits hidden fallbacks. Count those as filtered, not gaps.
+      const excluded = observed.filter(record => inside(record) && record.status === "complete" &&
+        !hasNoEmotionalEvidence(record) && Number.isFinite(record.moodScore)).length - shown.length;
+      const missing = span - shown.length - insufficient - excluded;
+      tally.setText(shown.length + " of " + span + (span === 1 ? " day scored" : " days scored"));
+      rangeText.setText([
+        bounds.start + " to " + bounds.end, "Grouped by " + unit, rolling && rolling + "-day mean",
+        insufficient && insufficient + " insufficient evidence", excluded && excluded + " filtered",
+        missing && missing + " missing"
+      ].filter(Boolean).join(" · "));
       buckets = trendBuckets(shown, bounds, unit, rolling);
       updateSummaryCards(shown, { ...bounds, unit, unscoredDates });
     };
@@ -3803,8 +3817,6 @@ class AutomaticMoodHistoryPlugin extends Plugin {
       const dateLabel = record ? `Selected date · ${record.date}` : "";
       if (selectedDate.textContent !== dateLabel) selectedDate.setText(dateLabel);
       updateSourceLinks(record);
-      const days = (trendTime(bounds.end) - trendTime(bounds.start)) / TREND_DAY + 1;
-      rangeText.setText(days + " days · " + bounds.start + " to " + bounds.end + " · " + shown.length + " scored · " + insufficient + " insufficient evidence · " + excluded + " filtered · " + (days - shown.length - insufficient - excluded) + " missing · grouped by " + unit + (rolling ? " · " + rolling + "-day mean" : ""));
       if (shown.length) updateReadout();
       else {
         readout.empty();

@@ -1111,3 +1111,16 @@
 .auto-mood-settings-section h3 { margin-block: 1.3em .3em; scroll-margin-top: 12px; }
 .auto-mood-settings-section details > summary { padding-block: 8px; cursor: pointer; }
 .auto-mood-cards[hidden], .auto-mood-explorer[hidden] { display: none; }
+
+.auto-mood-empty { display: grid; gap: .35rem; font-size: .9rem; line-height: 1.5; font-weight: 400; }
+.auto-mood-empty strong { font-size: 1.1rem; color: inherit; }
+.auto-mood-section .auto-mood-trend-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  flex-wrap: wrap;
+  letter-spacing: normal;
+  font-size: 1rem;
+}
+.auto-mood-trend-title span:last-child { font-size: .875rem; font-variant-numeric: tabular-nums; }
