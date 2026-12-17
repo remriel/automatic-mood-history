@@ -1,3 +1,14 @@
+# 3.4.0
+
+- Jump to the highest, lowest and latest daily score or largest comparable day-to-day change within the date range. Choose any visible metric.
+- Use arrow keys or Home/End to explore recorded days and open their source notes.
+- Distinguish dates with hidden scores or insufficient evidence from dates with no eligible record. Show scored-day coverage directly in the Trend heading.
+- Keep the scoring-method filter when the dashboard refreshes.
+
+# 3.3.0
+
+- Add local-only days, analysis input previews, calibrated offline scoring and optional personal ratings. See [release notes](docs/RELEASE_NOTES_3.3.0.md).
+
 # 3.2.6
 
 - Use the available note pane width for dashboards in Reading view and Live Preview.

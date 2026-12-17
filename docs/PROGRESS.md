@@ -1,4 +1,4 @@
-# Daily highlights | three local iterations after 3.3.0
+# 3.4.0 | Daily highlights
 
 100% of the requested local UX passes complete. Prompt Riot 2.0.0 recipes were run individually against the preceding findings.
 
@@ -6,7 +6,7 @@
 - [x] Streamline a workflow: jump to individual high, low, largest comparable shift or latest score for any visible series. Keep the scoring filter across dashboard refreshes.
 - [x] Accessible interaction: show dates and one checked target even when several highlights coincide. Navigate scored days with arrows or Home/End. Verify note opening, sparse dates, grouped views and hidden explorer.
 
-All 27 functional scripts and five layout/interaction suites passed on synthetic records. Chrome on Windows with a simulated Obsidian adapter covered light/dark panes from 240 to 1440 CSS pixels and enlarged text. An initial layout regression around the intensity label was corrected and rechecked. Release file audit passed. See [project state](PROJECT_STATE.md) for native checks before publication. No changes to a live vault, installed plugin or published version.
+All 27 functional scripts and five layout/interaction suites passed on synthetic records. Chrome on Windows with a simulated Obsidian adapter covered light/dark panes from 240 to 1440 CSS pixels and enlarged text. An initial layout regression around the intensity label was corrected and rechecked. Release file audit passed. See [project state](PROJECT_STATE.md) for native checks before publication. No changes to the live vault or installed plugin. Release candidate; verify the workflow and all three asset digests after publication.
 
 # 3.3.0 · Local-only days and transparent scoring
 

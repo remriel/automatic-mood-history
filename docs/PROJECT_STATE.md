@@ -1,6 +1,6 @@
-# Daily highlights | local candidate based on 3.3.0
+# 3.4.0 | Daily highlights
 
-**RESUME HERE** Test keyboard navigation, source opening, high-contrast focus and pane refresh in a disposable Obsidian Desktop vault. Do not migrate existing data. No version bump, release or live install yet.
+**RESUME HERE** Test keyboard navigation, source opening, high-contrast focus and pane refresh in a disposable Obsidian Desktop vault. Do not migrate existing data. No live install. CI should publish the 3.4.0 tag and attest the three assets when the manifest change reaches main.
 
 - The existing dashboard in src/main.js keeps pane-local chart state. Coverage compares visible results to eligible observed scores so a hidden fallback is no longer counted missing. A scoring filter survives re-render while its option exists.
 - Jump buttons index the daily series before grouping, cache by visible records and metric, and reuse the existing selection and source checks. Largest shifts require adjacent calendar days with the same scoring method. Ties select the latest day. The score data, providers, saved settings format and network access are unchanged.
