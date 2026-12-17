@@ -27,7 +27,14 @@ const { fixtureHTML } = require("./layout-fixture");
     const chart = page.locator(".auto-mood-svg").first();
     const jump = name => page.locator('[data-jump="' + name + '"]');
     const selected = page.locator(".auto-mood-trend-selection > strong");
-    await page.getByLabel("Date range", { exact: true }).selectOption("0");
+    const dateRange = page.getByLabel("Date range", { exact: true });
+    for (const [label, days] of [["2 years", 730], ["3 years", 1095]]) {
+      await dateRange.selectOption({ label });
+      assert.equal(await dateRange.inputValue(), String(days));
+      assert.match(await page.locator(".auto-mood-chart-range").first().innerText(), /Grouped by month/);
+      assert.match(await page.locator(".auto-mood-trend-title [aria-live]").innerText(), new RegExp("of " + days + " days scored"));
+    }
+    await dateRange.selectOption("0");
     await page.getByLabel("Group by", { exact: true }).selectOption("month");
     const shift = jump("shift");
     await shift.focus();

@@ -341,3 +341,48 @@ console.log("PASS shared detail, full scale, stable axes, hidden series, extrema
   assert.equal(JSON.stringify(demo.records), snapshot);
   console.log("PASS jump to daily highlights, latest ties, gaps, method and metric filters");
 }
+
+
+{
+  const history = new Mood();
+  history.settings = history.validateSettings({});
+  history.runtime = {};
+  history.app = {};
+  history.chartObservers = new Map();
+  history.renderContainers = new Set();
+  history.savePluginData = async () => {};
+  history.records = {};
+  for (const offset of [0, 729, 730, 1094, 1095, 1460]) {
+    const date = dateAt(offset);
+    history.records[date] = { date, status: "complete", dateBasis: "detected-note-date", moodScore: 3,
+      energyScore: 3, connectionScore: 3, intensityScore: 3, emotions: ["joy"], analysisSource: "local" };
+  }
+  const panel = new Element(); panel.rootConnected = true;
+  history.renderDashboard(panel);
+  assert.deepEqual(rangeSelect(panel).children.map(option => option.textContent),
+    ["7 days", "14 days", "30 days", "60 days", "90 days", "180 days", "1 year", "2 years", "3 years", "All", "Custom"]);
+  assert.deepEqual(activeIn(panel), ["14 days"]);
+  const contents = () => panel.walk().find(el => el.classList.contains("auto-mood-chart-range")).textContent;
+  const scored = () => Number(panel.walk().find(el => el.classList.contains("auto-mood-card-value")).textContent);
+  for (const [label, span, count] of [["2 years", 730, 2], ["3 years", 1095, 4]]) {
+    const select = rangeSelect(panel);
+    select.value = select.children.find(option => option.textContent === label).value;
+    select.trigger("change");
+    assert.deepEqual(activeIn(panel), [label]);
+    assert(contents().includes(dateAt(span - 1) + " to " + dateAt(0)), "inclusive current period");
+    assert(contents().includes("Grouped by month"), "multi-year defaults to monthly grouping");
+    assert.equal(scored(), count, "the day before the lower boundary is excluded");
+    const previousPeriod = panel.walk().find(el => el.getAttribute("aria-label") === "Previous period");
+    previousPeriod.trigger("click");
+    assert(contents().includes(" to " + dateAt(span)), "previous period does not overlap");
+    const nextPeriod = panel.walk().find(el => el.getAttribute("aria-label") === "Next period");
+    nextPeriod.trigger("click");
+    assert.equal(scored(), count);
+    assert.deepEqual(history.validateRuntime({ lastDashboardRange: { days: span } }).lastDashboardRange, { days: span });
+    assert.equal(history.validateSettings({ defaultRange: span }).defaultRange, span);
+    const reopened = new Element(); reopened.rootConnected = true;
+    history.renderDashboard(reopened);
+    assert.deepEqual(activeIn(reopened), [label], "the dropdown reopens on the last range");
+  }
+  console.log("PASS 2-year and 3-year dropdown ranges, boundaries, navigation and persistence");
+}

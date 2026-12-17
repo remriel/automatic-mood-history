@@ -1237,7 +1237,7 @@ const EMOTION_COLORS = new Map(Object.entries({
   sadness: "#69acd3", surprise: "#e4a4ea"
 }));
 const COMPOSITION_EMOTION_LIMIT = 10;
-const DASHBOARD_RANGES = [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["All", 0]];
+const DASHBOARD_RANGES = [["7 days", 7], ["14 days", 14], ["30 days", 30], ["60 days", 60], ["90 days", 90], ["180 days", 180], ["1 year", 365], ["2 years", 730], ["3 years", 1095], ["All", 0]];
 const DASHBOARD_RANGE_DAYS = DASHBOARD_RANGES.map(([, days]) => days);
 const DEFAULT_HIDDEN_CHART_SERIES = Object.freeze(["connectionScore", "intensityScore"]);
 
@@ -4491,8 +4491,7 @@ class AutomaticMoodHistorySettingTab extends PluginSettingTab {
       .setName("Default dashboard range")
       .setDesc("Choose the range when opening the dashboard. Last used remembers your previous preset or custom dates.")
       .addDropdown(dropdown => dropdown.addOptions({
-        last: "Last used", days7: "7 days", days14: "14 days", days30: "30 days", days60: "60 days",
-        days90: "90 days", days180: "180 days", days365: "1 year", days0: "All"
+        last: "Last used", ...Object.fromEntries(DASHBOARD_RANGES.map(([label, days]) => ["days" + days, label]))
       }).setValue(this.plugin.settings.defaultRange == null ? "last" : `days${this.plugin.settings.defaultRange}`)
         .onChange(async value => { await this.plugin.updateSetting("defaultRange", value === "last" ? null : Number(value.slice(4))); }));
     for (const [name, key] of [["Opening score scale", "trendScale"], ["Opening grouping", "trendGrouping"], ["Opening rolling average", "trendRolling"], ["Chart height", "trendHeight"]]) {
